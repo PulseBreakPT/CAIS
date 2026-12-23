@@ -1,5 +1,5 @@
 // Exemplos para começar. As medidas dos veículos são de referência: cada pessoa confirma as do seu.
-import type {Goods, Load, Vehicle} from '../cargo/types';
+import type {Driver, Goods, Load, Order, Vehicle} from '../cargo/types';
 
 export const COLORS = ['#d9a066','#338ced','#e76624','#00a888','#e24d8b','#9887ef','#0aac23','#d28e05','#eb6263','#8a939c'];
 type Template = Omit<Goods,'id' | 'stock' | 'min' | 'code'>;
@@ -11,9 +11,9 @@ export const TEMPLATES: {title: string; items: Template[]}[] = [
     t('Palete industrial','palete',120,100,150,500,5,{maxTop:0}), t('Meia palete','palete',80,60,120,180,7,{maxTop:0})]},
   {title:'Caixas soltas',items:[
     t('Caixa pequena','caixa',40,30,30,6,0,{tip:true,maxTop:60}), t('Caixa média','caixa',60,40,40,14,0,{maxTop:90}), t('Caixa grande','caixa',80,60,60,22,0,{maxTop:110}),
-    t('Loiça embalada','caixa',50,40,40,12,8,{fragile:true}), t('Bidão de 200 L','bidao',60,60,90,210,9,{maxTop:210,family:'quimicos'}), t('Saco de 25 kg','saco',75,45,15,25,7,{maxTop:200,family:'alimentos'})]},
+    t('Loiça embalada','caixa',50,40,40,12,8,{fragile:true}), t('Bidão de 200 L','bidao',60,60,90,210,9,{maxTop:210,family:'quimicos'}), t('Tubo de 2 m','tubo',200,16,16,7,9,{maxTop:60}), t('Rolo de alcatifa','rolo',45,45,200,60,2,{tip:true,maxTop:60}), t('Caixa de congelados','caixa',60,40,35,15,1,{maxTop:70,family:'alimentos',temp:'congelado'}), t('Caixa de frescos','caixa',60,40,24,11,6,{maxTop:60,family:'alimentos',temp:'fresco'}), t('Saco de 25 kg','saco',75,45,15,25,7,{maxTop:200,family:'alimentos'})]},
   {title:'Mobília e mudanças',items:[
-    t('Sofá de 3 lugares','sofa',205,92,85,62,5,{maxTop:15}), t('Poltrona','sofa',90,85,95,28,5,{maxTop:8}), t('Colchão de casal','colchao',190,140,24,28,9,{tip:true,maxTop:30}),
+    t('Sofá de 3 lugares','sofa',205,92,85,62,5,{maxTop:15}), t('Sofá de canto','canto',240,200,85,95,5,{maxTop:10,cut:{l:145,w:105}}), t('Poltrona','sofa',90,85,95,28,5,{maxTop:8}), t('Colchão de casal','colchao',190,140,24,28,9,{tip:true,maxTop:30}),
     t('Roupeiro','movel',120,60,200,85,7,{maxTop:0}), t('Cómoda','movel',110,48,85,42,7,{maxTop:40}), t('Mesa de jantar','movel',160,90,76,38,7,{tip:true,maxTop:20}),
     t('Frigorífico','eletro',66,62,178,70,9,{maxTop:0}), t('Máquina de lavar','eletro',62,60,86,68,9,{maxTop:40}), t('Televisor embalado','caixa',135,20,85,20,8,{fragile:true}),
     t('Caixa de mudança','caixa',60,40,40,16,0,{maxTop:80}), t('Cadeira','movel',48,50,92,6,7,{maxTop:5}), t('Bicicleta','movel',175,55,105,15,3,{fragile:true})]}
@@ -31,20 +31,28 @@ export const vehicleSeed = (): Vehicle[] => [
   v('v8','Semirreboque','semi',1360,248,270,24000,31,[165,1500,16500],[935,5500,24000])
 ];
 export function goodsSeed(): Goods[] {
-  const all = TEMPLATES.flatMap(g => g.items), pick = (name: string, id: string, code: string, stock: number, min = 0): Goods => ({...all.find(x => x.name === name)!,id,code,stock,min});
+  const all = TEMPLATES.flatMap(g => g.items), spots = ['A-01','A-02','B-03','B-01','B-02','C-01','D-04','D-01','E-01','E-02','E-03','E-04','E-05','C-04','C-05','E-06'];
+  const pick = (name: string, id: string, code: string, stock: number, min = 0): Goods => ({...all.find(x => x.name === name)!,id,code,stock,min,spot:spots[Number(id.slice(1)) - 1]});
   return [
     pick('Europalete com carga','g1','2000000000015',24,6), pick('Europalete baixa','g2','2000000000022',12,4), pick('Caixa grande','g3','2000000000039',64,20),
     pick('Caixa média','g4','2000000000046',140,40), pick('Caixa pequena','g5','2000000000053',210,60), pick('Loiça embalada','g6','2000000000060',18,10),
     pick('Bidão de 200 L','g7','2000000000077',6,4), pick('Saco de 25 kg','g8','2000000000084',90,30), pick('Sofá de 3 lugares','g9','2000000000091',5), pick('Roupeiro','g10','2000000000107',4),
-    pick('Frigorífico','g11','2000000000114',7,3), pick('Colchão de casal','g12','2000000000121',8), pick('Máquina de lavar','g13','2000000000138',9,3)
+    pick('Frigorífico','g11','2000000000114',7,3), pick('Colchão de casal','g12','2000000000121',8), pick('Máquina de lavar','g13','2000000000138',9,3), pick('Tubo de 2 m','g14','2000000000145',40), pick('Rolo de alcatifa','g15','2000000000152',12), pick('Sofá de canto','g16','2000000000169',2)
   ];
 }
-export function seed(today: string): {vehicles: Vehicle[]; goods: Goods[]; loads: Load[]} {
+// Base e entregas de exemplo, para se poder experimentar o planeamento do dia.
+export const DEPOT_SEED = {depot:'38.7920, -9.1050',lat:38.792,lon:-9.105};
+function orderSeed(date: string): Order[] {
+  const o = (n: number, name: string, at: string, lines: [string,number,boolean?][], from = '', to = ''): Order => ({id:'e' + n,number:'E' + String(n).padStart(3,'0'),name,phone:'',address:at,date,from,to,service:null,note:'',loadId:'',source:'',lines:lines.map(([goodsId,qty,pick],i) => ({id:'l' + i,goodsId,qty,...(pick ? {pick:true} : {})}))});
+  return [o(1,'Mercearia da praça','38.7369, -9.1427',[['g4',6],['g8',10]],'09:00','11:00'), o(2,'Oficina do norte','38.8301, -9.1685',[['g3',5],['g14',12]]), o(3,'Casa dos móveis','38.7530, -9.2330',[['g16',1],['g10',1]],'14:00','17:00'),
+    o(4,'Hotel do rio','38.7071, -9.1360',[['g12',4],['g5',12],['g13',1,true]],'10:00','13:00'), o(5,'Armazém do sul','38.6400, -9.1500',[['g1',4]]), o(6,'Loja das loiças','38.7810, -9.0960',[['g6',8],['g5',10]]), o(7,'Escola da vila','38.8900, -9.0400',[['g4',8],['g3',4]],'08:30','12:00')];
+}
+export function seed(today: string): {vehicles: Vehicle[]; goods: Goods[]; loads: Load[]; orders: Order[]; drivers: Driver[]} {
   const day = (n: number) => new Date(Date.parse(today + 'T12:00:00Z') + n * 864e5).toISOString().slice(0,10);
   const load = (n: number, name: string, vehicleId: string, date: string, stops: string[], lines: [string,number,number][], more: Partial<Load> = {}): Load => ({
     id:'c' + n,number:'C' + String(n).padStart(3,'0'),name,vehicleId,date,driver:'',state:'prep',respect:true,aside:[],loaded:[],plan:null,km:0,before:0,photos:[],dispatched:{},
     stops:stops.map((s,i) => ({id:`c${n}s${i + 1}`,name:s,address:''})),lines:lines.map(([goodsId,qty,s],i) => ({id:`c${n}n${i + 1}`,goodsId,qty,stopId:`c${n}s${s}`})),...more});
-  return {vehicles:vehicleSeed(),goods:goodsSeed(),loads:[
+  return {vehicles:vehicleSeed(),goods:goodsSeed(),drivers:[],orders:orderSeed(day(0)),loads:[
     load(1,'Volta da manhã','v3',day(0),['Loja do centro','Armazém norte','Restaurante'],[['g3',8,1],['g4',10,1],['g11',1,2],['g4',14,2],['g3',6,3],['g5',18,3],['g6',4,3]],{km:86}),
     load(2,'Paletes para o norte','v6',day(1),['Plataforma','Cliente final'],[['g1',6,1],['g2',4,2],['g4',20,2]],{km:320}),
     load(3,'Mudança T2','v5',day(2),['Casa nova'],[['g9',1,1],['g10',2,1],['g12',2,1],['g11',1,1],['g13',1,1],['g4',24,1],['g5',16,1]],{km:42})

@@ -2,7 +2,7 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {ask} from '../cargo/client';
 import {measure, sequence, type Box} from '../cargo/pack';
-import {MAX_UNITS, signature} from '../cargo/plan';
+import {fitted, MAX_UNITS, signature} from '../cargo/plan';
 import type {Goods, Load, LoadState, Placed, Vehicle} from '../cargo/types';
 import {getData, patchLoad, save, useData} from '../data/store';
 import {IsoView} from '../view/IsoView';
@@ -53,8 +53,8 @@ export function usePending() {
     return () => { alive = false; };
   },[next?.id]); // eslint-disable-line
 }
-export function useFigures(load: Load, vehicle?: Vehicle) { return useMemo(() => load.plan && vehicle ? measure(load.plan.placed,vehicle) : null,[load.plan,vehicle]); }
+export function useFigures(load: Load, vehicle?: Vehicle) { return useMemo(() => load.plan && vehicle ? measure(load.plan.placed,fitted(vehicle,load)) : null,[load.plan,vehicle]); }
 export function Thumb({load, vehicle}: {load: Load; vehicle?: Vehicle}) {
   const goods = useData(d => d.goods);
-  return vehicle ? <IsoView vehicle={vehicle} boxes={load.plan?.placed ?? []} colorOf={colorer(load.stops.length > 1 ? 'entrega' : 'artigo',goods,load)}/> : null;
+  return vehicle ? <IsoView vehicle={fitted(vehicle,load)} boxes={load.plan?.placed ?? []} colorOf={colorer(load.stops.length > 1 ? 'entrega' : 'artigo',goods,load)}/> : null;
 }

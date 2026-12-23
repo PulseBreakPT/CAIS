@@ -4,7 +4,8 @@ import {useLayoutEffect, useMemo, useRef} from 'react';
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {shade} from '../cargo/iso';
-import type {Goods, Kind, Placed, Vehicle} from '../cargo/types';
+import {lying} from '../cargo/pack';
+import type {Cut, Goods, Kind, Placed, Vehicle} from '../cargo/types';
 
 const M = .01, WOOD = '#b98a55';
 const textures = new Map<string,THREE.CanvasTexture>();
@@ -40,7 +41,7 @@ const cube = (l: number, h: number, w: number, material: Part['material'], at: P
 const soft = (l: number, h: number, w: number, r: number, material: Part['material'], at: Part['at']): Part => ({geometry:new RoundedBoxGeometry(l,h,w,3,Math.min(r,l / 2.1,h / 2.1,w / 2.1)),material,at});
 
 // Construído na posição original (comprimento X, altura Y, largura Z), com o centro na origem.
-function parts(kind: Kind, l: number, w: number, h: number, color: string, name: string, mark: string, fragile: boolean): Part[] {
+function parts(kind: Kind, l: number, w: number, h: number, color: string, name: string, mark: string, fragile: boolean, cut: Cut | null): Part[] {
   const cm = 100, tex = (a: number, b: number, look: 'carton' | 'film' | 'plain') => std(color,look === 'film' ? .45 : .85,face(name,mark,color,a * cm,b * cm,look,fragile));
   const six = (a: number, b: number, c: number, look: 'carton' | 'film' | 'plain', lid: THREE.Material) => { const end = tex(c,b,look), side = tex(a,b,look); return [end,end,lid,lid,side,side]; };
   const out: Part[] = [];
@@ -54,6 +55,20 @@ function parts(kind: Kind, l: number, w: number, h: number, color: string, name:
     metal.metalness = .35;
     out.push({geometry:new THREE.CylinderGeometry(r * .97,r * .97,h,36),material:[std(color,.5,face(name,mark,color,r * 300,h * cm,'plain',fragile)),std(shade(color,.2),.4),metal],at:[0,0,0]});
     for (const y of [-h / 2 + .015,-h / 6,h / 6,h / 2 - .015]) out.push({geometry:new THREE.CylinderGeometry(r,r,.022,36),material:rim,at:[0,y,0]});
+  } else if (kind === 'tubo') {
+    // Deitado ao longo do comprimento, com a boca aberta nas pontas.
+    const r = Math.min(w,h) / 2, skin = std(color,.45), end = std('#2b2628',.9), rim = std(shade(color,.3),.5), g = (a: number, len: number) => { const c = new THREE.CylinderGeometry(a,a,len,30); c.rotateZ(Math.PI / 2); return c; };
+    out.push({geometry:g(r,l),material:[skin,rim,rim],at:[0,0,0]},{geometry:g(r * .78,l + .004),material:end,at:[0,0,0]});
+  } else if (kind === 'rolo') {
+    const r = Math.min(l,w) / 2, cloth = std(color,.95), side = std(shade(color,.25),.95), core = std('#8f6b42',.8);
+    out.push({geometry:new THREE.CylinderGeometry(r,r,h,36),material:[cloth,side,side],at:[0,0,0]},{geometry:new THREE.CylinderGeometry(r * .22,r * .22,h + .006,20),material:core,at:[0,0,0]});
+    for (const k of [.5,.75]) for (const s of [-1,1]) { const ring = new THREE.TorusGeometry(r * k,.004,6,36); ring.rotateX(Math.PI / 2); out.push({geometry:ring,material:std(shade(color,-.2),.9),at:[0,s * h / 2,0]}); }
+  } else if (kind === 'canto' && cut) {
+    // Vazio no fim do comprimento (+X) e da largura (-Z). As costas seguem os dois lados de fora.
+    const cl = cut.l * M, cw = cut.w * M, cloth = std(color,.95), pillow = std(shade(color,.18),.95), back = Math.min(.24,(w - cw) * .28,(l - cl) * .28), seat = h * .45;
+    out.push(soft(l,seat,w - cw,.05,cloth,[0,-h / 2 + seat / 2,cw / 2]),soft(l - cl,seat,w,.05,cloth,[-cl / 2,-h / 2 + seat / 2,0]));
+    out.push(soft(l,h,back,.06,cloth,[0,0,w / 2 - back / 2]),soft(back,h,w,.06,cloth,[-l / 2 + back / 2,0,0]));
+    out.push(soft(l - back - .04,h * .18,w - cw - back - .03,.05,pillow,[back / 2,-h / 2 + seat + h * .07,(cw - back) / 2]),soft(l - cl - back - .03,h * .18,cw - .02,.05,pillow,[-cl / 2 + back / 2,-h / 2 + seat + h * .07,-w / 2 + cw / 2]));
   } else if (kind === 'saco') out.push(soft(l,h,w,.06,std(color,.95),[0,0,0]),cube(l * .5,.004,w * .5,std('#fffdf8',.9),[0,h / 2 - .001,0]));
   else if (kind === 'colchao') out.push(soft(l,h,w,.07,std('#f3f0ea',.95),[0,0,0]),soft(l + .003,h * .16,w + .003,.03,std(color,.9),[0,0,0]));
   else if (kind === 'sofa') {
@@ -91,10 +106,10 @@ function pose(axes: Placed['axes']) {
 interface Props { box: Placed; vehicle: Vehicle; goods?: Goods; color: string; mark: string; enter: boolean; selected: boolean; bad: boolean; shift: {dx: number; dy: number; tip: boolean} | null; onDown: (e: ThreeEvent<PointerEvent>) => void; onPick?: () => void }
 export function Cargo({box:b, vehicle:v, goods, color, mark, enter, selected, bad, shift, onDown, onPick}: Props) {
   const group = useRef<THREE.Group>(null), t = useRef(enter ? 0 : 1), slid = useRef(0), {invalidate} = useThree();
-  const kind = goods?.kind ?? 'caixa', size = [b.l,b.w,b.h], o = [0,1,2].map(k => size[b.axes.indexOf(k)] * M), upright = b.axes[2] === 2;
-  const list = useMemo(() => parts(kind,o[0],o[1],o[2],color,b.name,mark,Boolean(goods?.fragile)),[kind,o[0],o[1],o[2],color,b.name,mark,goods?.fragile]); // eslint-disable-line
+  const kind = goods?.kind ?? 'caixa', size = [b.l,b.w,b.h], o = [0,1,2].map(k => size[b.axes.indexOf(k)] * M), upright = b.axes[2] === 2, cut = b.cut ?? null;
+  const list = useMemo(() => parts(kind,o[0],o[1],o[2],color,b.name,mark,Boolean(goods?.fragile),cut),[cut?.l,cut?.w,kind,o[0],o[1],o[2],color,b.name,mark,goods?.fragile]); // eslint-disable-line
   useLayoutEffect(() => () => list.forEach(p => p.geometry.dispose()),[list]);
-  const turn = useMemo(() => pose(b.axes),[b.axes.join()]); // eslint-disable-line
+  const turn = useMemo(() => b.spin === undefined ? pose(b.axes) : new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),b.spin * Math.PI / 2),[b.axes.join(),b.spin]); // eslint-disable-line
   const home = new THREE.Vector3((b.x + b.l / 2 - v.l / 2) * M,(b.z + b.h / 2) * M,(v.w / 2 - b.y - b.w / 2) * M), side = v.door === 'side';
   useLayoutEffect(() => { invalidate(); });
   useFrame((_,dt) => {
@@ -117,7 +132,7 @@ export function Cargo({box:b, vehicle:v, goods, color, mark, enter, selected, ba
     <group quaternion={turn} onPointerDown={onDown} onClick={e => { e.stopPropagation(); if (e.delta < 6) onPick?.(); }}>
       {list.map((p,i) => <mesh key={i} geometry={p.geometry} material={p.material} position={p.at} castShadow={i === list.length - 1 || i < 2} receiveShadow/>)}
     </group>
-    <Outline l={b.l * M} h={b.h * M} w={b.w * M} color={edge ?? '#1f1b1c'} strong={Boolean(edge)} quiet={!upright && !edge || !['caixa','palete','movel'].includes(kind) && !edge}/>
+    <Outline l={b.l * M} h={b.h * M} w={b.w * M} color={edge ?? '#1f1b1c'} strong={Boolean(edge)} quiet={!upright && !edge || !['caixa','palete','movel'].includes(kind) && !edge || Boolean(lying(b)) && !edge}/>
   </group>;
 }
 function Outline({l, h, w, color, strong, quiet}: {l: number; h: number; w: number; color: string; strong: boolean; quiet: boolean}) {

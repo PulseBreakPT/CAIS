@@ -1,5 +1,6 @@
 import {findPlace, readSpot, type Found} from '../cargo/route';
 // Diálogos de uma carga: juntar mercadoria, importar, comparar veículos, dividir, partilhar.
+import {lateOn} from '../data/due';
 import {useEffect, useState} from 'react';
 import readXlsx from 'read-excel-file/browser';
 import {ask} from '../cargo/client';
@@ -111,16 +112,26 @@ export function ShareLink({title, make, note}: {title: string; make: () => Promi
 }
 export const shareLoad = (load: Load, v: Vehicle, goods: Goods[], order: Placed[]) => pop('Partilhar o plano',<ShareLink title={`Carga ${load.number}`} note="Quem abrir a ligação vê a carga em 3D e os passos, sem conta. O plano vai dentro da ligação: se mudar a carga, envie uma nova." make={async () => linkTo('ver-' + await encode(shrink(load,v,goods,order)))}/>);
 export function EditLoad({load}: {load: Load}) {
-  const [d,setD] = useState(load), vehicles = useData(x => x.vehicles), put = (m: Partial<Load>) => setD(x => ({...x,...m}));
-  return <Form label="Guardar" onSubmit={() => { patchLoad(load.id,{name:d.name.trim(),date:d.date,driver:d.driver.trim(),vehicleId:d.vehicleId,...(d.vehicleId !== load.vehicleId ? {plan:null,aside:[]} : {})}); close(); }}>
+  const [d,setD] = useState(load), {vehicles,drivers} = useData(x => x), late = drivers.find(p => p.name === d.driver) ? lateOn(drivers.find(p => p.name === d.driver)!.papers,d.date) : [], put = (m: Partial<Load>) => setD(x => ({...x,...m}));
+  return <Form label="Guardar" onSubmit={() => { patchLoad(load.id,{name:d.name.trim(),date:d.date,driver:d.driver.trim(),driverId:drivers.find(p => p.name === d.driver.trim())?.id,start:d.start,vehicleId:d.vehicleId,...(d.vehicleId !== load.vehicleId ? {plan:null,aside:[]} : {})}); close(); }}>
     <Field label="Nome da carga" value={d.name} maxLength={80} placeholder="Por exemplo, Volta da manhã" onChange={e => put({name:e.target.value})}/>
     <Select label="Veículo" value={d.vehicleId} disabled={load.loaded.length > 0} onChange={e => put({vehicleId:e.target.value})} options={vehicles.map(v => [v.id,v.name + (v.plate ? ` (${v.plate})` : '')] as const)}/>
-    <div className="form-grid"><Field label="Data" type="date" value={d.date} onChange={e => put({date:e.target.value})}/><Field label="Motorista" value={d.driver} maxLength={80} onChange={e => put({driver:e.target.value})}/></div></Form>;
+    <div className="form-grid"><Field label="Data" type="date" value={d.date} onChange={e => put({date:e.target.value})}/><Field label="Hora de saída" type="time" value={d.start ?? ''} onChange={e => put({start:e.target.value})}/></div>
+    <Field label="Motorista" value={d.driver} maxLength={80} list="motoristas" autoComplete="off" onChange={e => put({driver:e.target.value})} hint={late.length ? `Fora de prazo: ${late.join(', ')}` : undefined}/><datalist id="motoristas">{drivers.map(p => <option key={p.id} value={p.name}/>)}</datalist></Form>;
+}
+// Morada com coordenadas: coladas, lidas de uma ligação de mapa ou procuradas a pedido.
+export function Address({value, onValue}: {value: string; onValue: (v: string) => void}) {
+  const [found,setFound] = useState<Found[] | null>(null), [looking,setLooking] = useState(false);
+  const look = async () => { setLooking(true); try { setFound(await findPlace(value)); } catch { toast('O serviço de moradas não respondeu. Cole as coordenadas.'); } setLooking(false); };
+  return <><Field label="Morada ou coordenadas" value={value} maxLength={300} onChange={e => onValue(e.target.value)} hint={readSpot(value) ? 'Coordenadas lidas. Esta entrega já entra na rota.' : 'Para calcular a rota, cole coordenadas ou uma ligação de mapa, ou procure a morada.'}/>
+    {!readSpot(value) && value.trim().length > 3 && <div className="record-buttons"><Btn icon="Search" disabled={looking} onClick={look}>{looking ? 'A procurar…' : 'Procurar no OpenStreetMap'}</Btn></div>}
+    {found && (found.length ? <div className="results">{found.map(f => <button type="button" className="result" key={f.text} onClick={() => { onValue(`${f.lat.toFixed(5)}, ${f.lon.toFixed(5)}`); setFound(null); }}><Icon name="Route"/><span>{f.text}</span></button>)}<small className="muted">Dados © colaboradores do OpenStreetMap. A morada é enviada a esse serviço.</small></div> : <p className="muted">A morada não foi encontrada. Experimente só a rua e a localidade.</p>)}</>;
 }
 export function EditStop({load, id}: {load: Load; id: string}) {
-  const stop = load.stops.find(s => s.id === id)!, [d,setD] = useState(stop), [found,setFound] = useState<Found[] | null>(null), [looking,setLooking] = useState(false);
-  const look = async () => { setLooking(true); try { setFound(await findPlace(d.address)); } catch { toast('O serviço de moradas não respondeu. Cole as coordenadas.'); } setLooking(false); };
-  return <Form label="Guardar" onSubmit={() => { if (!d.name.trim()) return 'Dê um nome à entrega.'; patchLoad(load.id,l => ({stops:l.stops.map(s => s.id === id ? {...d,name:d.name.trim()} : s)})); close(); }}><Field label="Cliente ou local" required value={d.name} maxLength={80} onChange={e => setD({...d,name:e.target.value})}/><Field label="Morada ou coordenadas" value={d.address} maxLength={300} onChange={e => setD({...d,address:e.target.value})} hint={readSpot(d.address) ? 'Coordenadas lidas. Esta entrega já entra na rota.' : 'Para ordenar a rota, cole coordenadas ou uma ligação de mapa, ou procure a morada.'}/>
-    {!readSpot(d.address) && d.address.trim().length > 3 && <div className="record-buttons"><Btn icon="Search" disabled={looking} onClick={look}>{looking ? 'A procurar…' : 'Procurar no OpenStreetMap'}</Btn></div>}
-    {found && (found.length ? <div className="results">{found.map(f => <button type="button" className="result" key={f.text} onClick={() => { setD({...d,address:`${f.lat.toFixed(5)}, ${f.lon.toFixed(5)}`}); setFound(null); }}><Icon name="Route"/><span>{f.text}</span></button>)}<small className="muted">Dados © colaboradores do OpenStreetMap. A morada é enviada a esse serviço.</small></div> : <p className="muted">A morada não foi encontrada. Experimente só a rua e a localidade.</p>)}</Form>;
+  const [d,setD] = useState(load.stops.find(s => s.id === id)!), put = (m: Partial<typeof d>) => setD(x => ({...x,...m}));
+  return <Form label="Guardar" onSubmit={() => { if (!d.name.trim()) return 'Dê um nome à entrega.'; if (d.from && d.to && d.to < d.from) return 'A hora de fim é antes da de início.'; patchLoad(load.id,l => ({stops:l.stops.map(s => s.id === id ? {...s,...d,name:d.name.trim()} : s)})); close(); }}>
+    <div className="form-grid"><Field label="Cliente ou local" required value={d.name} maxLength={80} onChange={e => put({name:e.target.value})}/><Field label="Telefone" type="tel" value={d.phone ?? ''} maxLength={30} onChange={e => put({phone:e.target.value})}/></div>
+    <Address value={d.address} onValue={address => put({address})}/>
+    <div className="form-grid"><Field label="Receber a partir de" type="time" value={d.from ?? ''} onChange={e => put({from:e.target.value})}/><Field label="Receber até" type="time" value={d.to ?? ''} onChange={e => put({to:e.target.value})}/></div>
+    <Field label="Nota para o motorista" value={d.note ?? ''} maxLength={300} onChange={e => put({note:e.target.value})}/></Form>;
 }

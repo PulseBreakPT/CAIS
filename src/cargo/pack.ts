@@ -1,35 +1,77 @@
 // Motor de arrumação: pontos extremos, repetido com várias ordens, a guardar o melhor resultado.
-import type {Axes, Family, Left, Placed, Reason, Unit, Vehicle} from './types';
+import type {Axes, Cut, Family, Left, Placed, Reason, Temp, Unit, Vehicle} from './types';
 
 const EPS = 0.01;
 export const SUPPORT = 0.75; // parte da base que tem de assentar em alguma coisa
 const HEAVIER = 1.25;        // sem limite indicado, em cima só vai o que pesa no máximo um quarto a mais
 
-export interface Box { key: string; name: string; x: number; y: number; z: number; l: number; w: number; h: number; weight: number; maxTop: number | null; stop?: number; fixed?: boolean; goodsId?: string }
+export interface Box { key: string; name: string; x: number; y: number; z: number; l: number; w: number; h: number; weight: number; maxTop: number | null; stop?: number; fixed?: boolean; wall?: boolean; goodsId?: string;
+  axes?: Axes; spin?: number; cut?: Cut | null; round?: 0 | 2; temp?: Temp; pick?: boolean }
 interface Rest { box: Work; share: number }
-interface Work extends Box { on?: Rest[]; top?: number; unit?: Unit; axes?: Axes }
+interface Work extends Box { on?: Rest[]; top?: number; unit?: Unit }
 type Axis = 'x' | 'y' | 'z';
 const SIZE = {x:'l',y:'w',z:'h'} as const;
 
 const span = (a: number, b: number, c: number, d: number) => Math.min(b,d) - Math.max(a,c);
 const along = (a: Box, b: Box, k: Axis) => span(a[k],a[k] + a[SIZE[k]],b[k],b[k] + b[SIZE[k]]);
-const hits = (a: Box, b: Box) => along(a,b,'x') > EPS && along(a,b,'y') > EPS && along(a,b,'z') > EPS;
-const contact = (a: Box, b: Box) => Math.max(0,along(a,b,'x')) * Math.max(0,along(a,b,'y'));
-export const volume = (b: {l: number; w: number; h: number}) => b.l * b.w * b.h;
+const boxHits = (a: Box, b: Box) => along(a,b,'x') > EPS && along(a,b,'y') > EPS && along(a,b,'z') > EPS;
+// Uma peça em L ocupa dois blocos; o canto que falta fica livre para outra coisa. spin = quartos de volta.
+export function solids(b: Box): Box[] {
+  if (!b.cut) return [b];
+  const along0 = !b.axes || b.axes[0] === 0, nl = along0 ? b.cut.l : b.cut.w, nw = along0 ? b.cut.w : b.cut.l, spin = b.spin ?? 0, farX = spin === 0 || spin === 3, farY = spin < 2, plain = {...b,cut:null};
+  return [{...plain,y:farY ? b.y : b.y + nw,w:b.w - nw},{...plain,x:farX ? b.x : b.x + nl,l:b.l - nl,y:farY ? b.y + b.w - nw : b.y,w:nw}];
+}
+// Tubos e rolos deitados: dizem ao longo de que eixo estão.
+export const lying = (b: Box): 'x' | 'y' | null => { if (b.round === undefined || !b.axes) return null; const k = b.axes.indexOf(b.round); return k === 0 ? 'x' : k === 1 ? 'y' : null; };
+function tubes(a: Box, b: Box) {
+  const axis = lying(a);
+  if (!axis || lying(b) !== axis) return null;
+  const k = axis === 'x' ? 'y' : 'x', size = SIZE[k], side = a[k] + a[size] / 2 - b[k] - b[size] / 2, up = a.z + a.h / 2 - b.z - b.h / 2;
+  return {side,up,gap:Math.hypot(side,up) - (a.h + b.h) / 2,run:along(a,b,axis) / (axis === 'x' ? a.l : a.w)};
+}
+// Pousado no vale entre dois tubos.
+const cradled = (top: Box, under: Box) => { const t = tubes(top,under); return t !== null && t.up > EPS && t.run > .3 && Math.abs(t.gap) < .3 && Math.abs(t.side) > .5 ? t : null; };
+function hits(a: Box, b: Box) {
+  if (!boxHits(a,b)) return false;
+  const round = tubes(a,b);
+  if (round) return round.gap < -.1;
+  return !a.cut && !b.cut || solids(a).some(p => solids(b).some(q => boxHits(p,q)));
+}
+const flat = (a: Box, b: Box) => Math.max(0,along(a,b,'x')) * Math.max(0,along(a,b,'y'));
+const contact = (a: Box, b: Box) => a.cut || b.cut ? solids(a).reduce((sum,p) => sum + solids(b).reduce((n,q) => n + flat(p,q),0),0) : flat(a,b);
+const base = (b: Box) => b.cut ? b.l * b.w - b.cut.l * b.cut.w : b.l * b.w;
+// Espaço que a peça ocupa mesmo: sem o canto do L e sem os cantos à volta de um cilindro.
+export const volume = (b: {l: number; w: number; h: number; cut?: Cut | null; round?: 0 | 2}) => (b.l * b.w - (b.cut ? b.cut.l * b.cut.w : 0)) * b.h * (b.round === undefined ? 1 : Math.PI / 4);
 
-// Cavas das rodas: dois blocos fixos, um de cada lado.
-export function obstacles(v: Pick<Vehicle,'w' | 'arches'>): Box[] {
-  const a = v.arches;
-  if (!a || !(a.w > 0 && a.h > 0 && a.l > 0)) return [];
-  const block = {x:a.x,l:a.l,w:a.w,h:a.h,z:0,fixed:true,maxTop:null,weight:0,name:'cava da roda'};
-  return [{...block,key:'arch-a',y:0},{...block,key:'arch-b',y:v.w - a.w}];
+export interface Span { from: number; to: number; temp: Temp }
+export function zonesOf(v: Pick<Vehicle,'l' | 'temp' | 'zones'>): Span[] {
+  const list = (v.zones ?? []).filter(z => z.to > 0).sort((a,b) => a.to - b.to);
+  if (!list.length) return [{from:0,to:v.l,temp:v.temp ?? 'seco'}];
+  return list.map((z,i) => ({from:i ? list[i - 1].to : 0,to:i === list.length - 1 ? v.l : z.to,temp:z.temp})).filter(z => z.from < v.l);
+}
+// O frio é exigido; o que é seco só vai para o fresco se o veículo não tiver zona seca.
+const suits = (temp: Temp, zone: Span, all: Span[]) => zone.temp === temp || temp === 'seco' && zone.temp === 'fresco' && !all.some(z => z.temp === 'seco');
+const WALL = 4;
+
+// O que já lá está: cavas das rodas, uma de cada lado, e divisórias entre zonas.
+export function obstacles(v: Pick<Vehicle,'l' | 'w' | 'h' | 'arches' | 'temp' | 'zones'>): Box[] {
+  const a = v.arches, out: Box[] = [];
+  if (a && a.w > 0 && a.h > 0 && a.l > 0) {
+    const block = {x:a.x,l:a.l,w:a.w,h:a.h,z:0,fixed:true,maxTop:null,weight:0,name:'cava da roda'};
+    out.push({...block,key:'arch-a',y:0},{...block,key:'arch-b',y:v.w - a.w});
+  }
+  zonesOf(v).slice(0,-1).forEach((z,i) => out.push({key:'wall-' + i,name:'divisória',fixed:true,wall:true,x:z.to - WALL / 2,y:0,z:0,l:WALL,w:v.w,h:v.h,weight:0,maxTop:0}));
+  return out;
 }
 // Posições permitidas: rodar no chão e, se puder, deitar. Cada uma diz que medida original fica em cada eixo.
-export function orientations(u: Pick<Unit,'l' | 'w' | 'h' | 'turn' | 'tip'>): Axes[] {
+export interface Pose { axes: Axes; spin?: number }
+export function orientations(u: Pick<Unit,'l' | 'w' | 'h' | 'turn' | 'tip' | 'cut'>): Pose[] {
+  // Um L não é igual depois de meia volta: contam os quatro quartos de volta, sempre de pé.
+  if (u.cut) return [0,2,...(u.turn ? [1,3] : [])].map(spin => ({axes:(spin % 2 ? [1,0,2] : [0,1,2]) as Axes,spin}));
   const size = [u.l,u.w,u.h], all: Axes[] = [[0,1,2]];
   if (u.turn) all.push([1,0,2]);
   if (u.tip) all.push([0,2,1],[2,0,1],[1,2,0],[2,1,0]);
-  return all.filter((a,i) => all.findIndex(b => b.every((v,k) => size[v] === size[a[k]])) === i);
+  return all.filter((a,i) => all.findIndex(b => b.every((v,k) => size[v] === size[a[k]])) === i).map(axes => ({axes}));
 }
 export function throughDoor(v: Vehicle, l: number, w: number, h: number) {
   const width = v.doorW || (v.door === 'side' ? v.l : v.w);
@@ -37,12 +79,22 @@ export function throughDoor(v: Vehicle, l: number, w: number, h: number) {
 }
 
 // Em que assenta. O peso reparte-se pela área de contacto, até ao chão.
-function rests(box: Box, placed: Work[], need = SUPPORT): {ok: boolean; on: Rest[]} {
+type Room = Pick<Vehicle,'l' | 'w'>;
+function rests(box: Box, placed: Work[], room: Room, need = SUPPORT): {ok: boolean; on: Rest[]} {
   if (box.z <= EPS) return {ok:true,on:[]};
-  const on = placed.filter(p => p !== box && Math.abs(p.z + p.h - box.z) <= EPS && contact(box,p) > EPS).map(p => ({box:p,share:contact(box,p)}));
+  const axis = lying(box);
+  if (axis) {
+    const beds = placed.flatMap(p => { const c = p !== box && cradled(box,p); return c ? [{p,side:c.side}] : []; }), left = beds.filter(b => b.side > 0), right = beds.filter(b => b.side < 0);
+    // Encostado à parede, a parede faz de segundo apoio e o tubo de baixo leva o peso.
+    const k = axis === 'x' ? 'y' : 'x', size = SIZE[k], low = box[k] < 2.5, high = box[k] + box[size] > room[axis === 'x' ? 'w' : 'l'] - 2.5;
+    if (left.length && !right.length && high || right.length && !left.length && low) { const only = [...left,...right]; return {ok:true,on:only.map(b => ({box:b.p,share:1 / only.length}))}; }
+    if (left.length && right.length) return {ok:true,on:[...left.map(b => ({box:b.p,share:.5 / left.length})),...right.map(b => ({box:b.p,share:.5 / right.length}))]};
+  }
+  // Um tubo em cima de outro, sem vale, rola: não conta como apoio.
+  const on = placed.filter(p => p !== box && Math.abs(p.z + p.h - box.z) <= EPS && !(axis && lying(p) === axis) && contact(box,p) > EPS).map(p => ({box:p,share:contact(box,p)}));
   const area = on.reduce((sum,s) => sum + s.share,0);
   on.forEach(s => { s.share /= area || 1; });
-  return {ok:area >= box.l * box.w * need - EPS,on};
+  return {ok:area >= base(box) * need - EPS,on};
 }
 function weakest(on: Rest[], weight: number): Work | null {
   for (const {box,share} of on) {
@@ -59,18 +111,23 @@ function press(on: Rest[], weight: number) {
 function put(box: Work, placed: Work[], on: Rest[]) { box.on = on; box.top = 0; press(on,box.weight); placed.push(box); }
 
 // O que sai primeiro não pode ficar tapado, na direção da porta, por carga que só sai depois.
-const inFront = (front: Box, inner: Box, side: boolean) => side
+const ahead = (front: Box, inner: Box, side: boolean) => side
   ? front.y >= inner.y + inner.w - EPS && along(front,inner,'x') > EPS && along(front,inner,'z') > EPS
   : front.x >= inner.x + inner.l - EPS && along(front,inner,'y') > EPS && along(front,inner,'z') > EPS;
-const onTop = (top: Box, under: Box) => Math.abs(under.z + under.h - top.z) <= EPS && contact(top,under) > EPS;
-const traps = (a: Box, b: Box, side: boolean) => a.stop! > b.stop! && (inFront(a,b,side) || onTop(a,b));
+const inFront = (front: Box, inner: Box, side: boolean) => front.cut || inner.cut ? solids(front).some(f => solids(inner).some(i => ahead(f,i,side))) : ahead(front,inner,side);
+const onTop = (top: Box, under: Box) => Math.abs(under.z + under.h - top.z) <= EPS && contact(top,under) > EPS || cradled(top,under) !== null;
+// Uma recolha entra quando os outros ainda lá estão: não pode tapar ninguém nem estar tapada.
+const traps = (a: Box, b: Box, side: boolean) => (Boolean(a.pick) !== Boolean(b.pick) || !a.pick && a.stop! > b.stop!) && (inFront(a,b,side) || onTop(a,b));
 
-interface World { l: number; w: number; h: number; side: boolean }
+interface World { l: number; w: number; h: number; side: boolean; zones: Span[] }
+const TEMPS: Record<Temp,string> = {seco:'seca',fresco:'fresca',congelado:'de congelados'};
 function check(box: Box, placed: Work[], v: World, need = SUPPORT): {ok: true; on: Rest[]} | {ok: false; reason: string} {
   if (box.x < -EPS || box.y < -EPS || box.z < -EPS || box.x + box.l > v.l + EPS || box.y + box.w > v.w + EPS || box.z + box.h > v.h + EPS) return {ok:false,reason:'Sai do espaço de carga'};
   const other = placed.find(p => p !== box && hits(box,p));
-  if (other) return {ok:false,reason:other.fixed ? 'Bate na cava da roda' : `Ocupa o lugar de «${other.name}»`};
-  const base = rests(box,placed,need);
+  if (other) return {ok:false,reason:other.fixed ? `Bate na ${other.name}` : `Ocupa o lugar de «${other.name}»`};
+  const middle = box.x + box.l / 2, zone = v.zones.length > 1 || v.zones[0].temp !== 'seco' || box.temp && box.temp !== 'seco' ? v.zones.find(z => middle < z.to) ?? v.zones.at(-1)! : null;
+  if (zone && !suits(box.temp ?? 'seco',zone,v.zones)) return {ok:false,reason:`Tem de ir na zona ${TEMPS[box.temp ?? 'seco']}`};
+  const base = rests(box,placed,v,need);
   if (!base.ok) return {ok:false,reason:'Fica sem apoio por baixo'};
   const weak = weakest(base.on,box.weight);
   if (weak) return {ok:false,reason:weak.maxTop ? `«${weak.name}» só aguenta ${weak.maxTop} kg em cima` : `«${weak.name}» não pode ter nada em cima`};
@@ -81,13 +138,14 @@ type Point = {x: number; y: number; z: number};
 function slide(point: Point, axis: Axis, placed: Box[]): Point {
   let floor = 0;
   const others = (['x','y','z'] as Axis[]).filter(a => a !== axis);
-  for (const p of placed) {
+  for (const p of placed.some(b => b.cut) ? placed.flatMap(solids) : placed) {
     const end = p[axis] + p[SIZE[axis]];
     if (end <= point[axis] + EPS && end > floor && others.every(a => point[a] >= p[a] - EPS && point[a] < p[a] + p[SIZE[a]] - EPS)) floor = end;
   }
   return {...point,[axis]:floor};
 }
 function corners(b: Box, placed: Box[]): Point[] {
+  if (b.cut) return solids(b).flatMap(p => corners(p,placed));
   const next = {x:b.x + b.l,y:b.y,z:b.z}, right = {x:b.x,y:b.y + b.w,z:b.z}, top = {x:b.x,y:b.y,z:b.z + b.h};
   return [next,slide(next,'y',placed),slide(next,'z',placed),right,slide(right,'x',placed),slide(right,'z',placed),top,slide(top,'x',placed),slide(top,'y',placed)];
 }
@@ -124,38 +182,68 @@ function separate(units: Unit[], fixed: Placed[]) {
   }
   return new Set(out);
 }
+// Centro de um tubo de raio r pousado nos tubos a e b: corte de duas circunferências, o ponto de cima.
+function valley(a: Work, b: Work, r: number) {
+  const k = lying(a) === 'x' ? 'y' : 'x', size = SIZE[k], as = a[k] + a[size] / 2, az = a.z + a.h / 2, bs = b[k] + b[size] / 2, bz = b.z + b.h / 2;
+  const ra = a.h / 2 + r, rb = b.h / 2 + r, ds = bs - as, dz = bz - az, d = Math.hypot(ds,dz);
+  if (d < EPS || d > ra + rb - EPS) return null;
+  const m = (ra * ra - rb * rb + d * d) / (2 * d), high = Math.sqrt(Math.max(0,ra * ra - m * m)), one = {s:as + ds * m / d - dz * high / d,z:az + dz * m / d + ds * high / d}, two = {s:as + ds * m / d + dz * high / d,z:az + dz * m / d - ds * high / d};
+  return one.z > two.z ? one : two;
+}
 interface Lost { unit: Unit; reason: Reason }
 function attempt(v: Vehicle, units: Unit[], fixed: Work[], respect: boolean, order: Order, scoreOf: (stop: number) => Score) {
-  const gap = v.gap, side = v.door === 'side', world: World = {l:v.l,w:v.w,h:v.h - gap,side};
+  const gap = v.gap, side = v.door === 'side', world: World = {l:v.l,w:v.w,h:v.h - gap,side,zones:zonesOf(v)};
   const placed: Work[] = [], left: Lost[] = [];
-  for (const b of [...obstacles(v),...fixed].map(b => ({...b}) as Work).sort((a,b) => a.z - b.z)) put(b,placed,rests(b,placed).on);
+  for (const b of [...obstacles(v),...fixed].map(b => ({...b}) as Work).sort((a,b) => a.z - b.z)) put(b,placed,rests(b,placed,v).on);
   let points: Point[] = [{x:0,y:0,z:0}], weight = fixed.reduce((sum,b) => sum + b.weight,0), stamp = 0;
-  for (const p of placed) points.push(...corners(p,placed));
+  const pairs: [Work,Work][] = [];
+  const pair = (b: Work) => { if (lying(b)) for (const p of placed) { const t = p !== b && tubes(b,p); if (t && t.run > .3 && Math.abs(t.side) < (b.h + p.h) * 1.5) pairs.push([b,p]); } };
+  for (const p of placed) { points.push(...corners(p,placed)); pair(p); }
   points = points.filter((p,i) => points.findIndex(q => same(p,q)) === i);
   const failed = new Map<string,number>();
   const queue = [...units].sort((a,b) => (respect ? b.stop - a.stop : 0) || late(a) - late(b) || order(a,b) || (a.goodsId < b.goodsId ? -1 : a.goodsId > b.goodsId ? 1 : 0));
   for (const unit of queue) {
     const size = [unit.l,unit.w,unit.h], kind = unit.goodsId + '|' + unit.stop;
-    const inside = orientations(unit).map(axes => ({axes,l:size[axes[0]] + gap,w:size[axes[1]] + gap,h:size[axes[2]]})).filter(t => t.l <= world.l + EPS && t.w <= world.w + EPS && t.h <= world.h + EPS);
+    const inside = orientations(unit).map(({axes,spin}) => ({axes,spin,l:size[axes[0]] + gap,w:size[axes[1]] + gap,h:size[axes[2]]})).filter(t => t.l <= world.l + EPS && t.w <= world.w + EPS && t.h <= world.h + EPS);
     if (!inside.length) { left.push({unit,reason:'size'}); continue; }
     const usable = inside.filter(t => throughDoor(v,t.l - gap,t.w - gap,t.h));
     if (!usable.length) { left.push({unit,reason:'door'}); continue; }
+    if (unit.temp && !world.zones.some(z => suits(unit.temp!,z,world.zones))) { left.push({unit,reason:'temp'}); continue; }
     if (weight + unit.weight > v.payload + EPS) { left.push({unit,reason:'weight'}); continue; }
     if (failed.get(kind) === stamp) { left.push({unit,reason:'space'}); continue; }
     const score = scoreOf(unit.stop), options: {p: Point; t: typeof usable[number]; value: number}[] = [];
+    const tryAt = (p: Point, t: typeof usable[number]) => { if (p.x < -EPS || p.y < -EPS || p.x + t.l > world.l + EPS || p.y + t.w > world.w + EPS || p.z + t.h > world.h + EPS) return; options.push({p,t,value:side ? score(p.y,p.x,p.z,t.w) : score(p.x,p.y,p.z,t.l)}); };
+    // Um L pode abraçar o que já lá está: experimenta com o canto vazio em cima de cada ponto.
+    if (unit.cut) for (const p of points) for (const t of usable) {
+      const nl = t.axes[0] === 0 ? unit.cut.l : unit.cut.w, nw = t.axes[0] === 0 ? unit.cut.w : unit.cut.l, near = {x:Math.max(0,p.x - nl),y:Math.max(0,p.y - nw)};
+      if (t.spin === 1 || t.spin === 2) tryAt({...p,x:near.x},t);
+      if (t.spin === 2 || t.spin === 3) tryAt({...p,y:near.y},t);
+      if (t.spin === 2) tryAt({...p,...near},t);
+    }
     for (const p of points) for (const t of usable) {
       if (p.x + t.l > world.l + EPS || p.y + t.w > world.w + EPS || p.z + t.h > world.h + EPS) continue;
       options.push({p,t,value:side ? score(p.y,p.x,p.z,t.w) : score(p.x,p.y,p.z,t.l)});
     }
+    // Tubos deitados encaixam no vale entre os dois de baixo.
+    if (unit.round !== undefined) for (const t of usable) {
+      const axis = lying({...unit,...t,x:0,y:0,z:0}), across = axis === 'x' ? 'y' : 'x';
+      if (!axis) continue;
+      const wide = world[axis === 'x' ? 'w' : 'l'], rest = (start: number, at: {s: number; z: number}) => tryAt({[axis]:start,[across]:at.s - (t.h + gap) / 2,z:at.z - t.h / 2} as unknown as Point,t);
+      for (const [a,b] of pairs) { const at = lying(a) === axis && valley(a,b,t.h / 2); if (at) rest(Math.max(a[axis],b[axis]),at); }
+      // E no vale entre um tubo e a parede.
+      const half = (t.h + gap) / 2, size = SIZE[across];
+      for (const a of placed) if (lying(a) === axis) for (const at of [half,wide - half]) { const off = Math.abs(at - a[across] - a[size] / 2), reach = (a.h + t.h) / 2; if (off > 1 && off < reach) rest(a[axis],{s:at,z:a.z + a.h / 2 + Math.sqrt(reach * reach - off * off)}); }
+    }
     options.sort((a,b) => a.value - b.value);
     let done = false;
     for (const {p,t} of options) {
-      const box: Work = {key:unit.key,name:unit.name,goodsId:unit.goodsId,stop:unit.stop,weight:unit.weight,maxTop:unit.maxTop,unit,axes:t.axes,x:p.x,y:p.y,z:p.z,l:t.l,w:t.w,h:t.h};
+      const box: Work = {key:unit.key,name:unit.name,goodsId:unit.goodsId,stop:unit.stop,weight:unit.weight,maxTop:unit.maxTop,unit,axes:t.axes,spin:t.spin,cut:unit.cut,round:unit.round,temp:unit.temp,pick:unit.pick,x:p.x,y:p.y,z:p.z,l:t.l,w:t.w,h:t.h};
       const result = check(box,placed,world,SUPPORT + .05); // a folga também não apoia
       if (!result.ok || result.on.some(s => !s.box.fixed && s.box.maxTop === null && unit.weight * s.share > s.box.weight * HEAVIER)) continue;
       if (respect && placed.some(q => !q.fixed && (traps(q,box,side) || traps(box,q,side)))) continue;
-      put(box,placed,result.on); weight += unit.weight; stamp++; done = true;
-      points = points.filter(q => !(q.x >= box.x - EPS && q.x < box.x + box.l - EPS && q.y >= box.y - EPS && q.y < box.y + box.w - EPS && q.z >= box.z - EPS && q.z < box.z + box.h - EPS));
+      put(box,placed,result.on); weight += unit.weight; stamp++; done = true; pair(box);
+      const parts = solids(box);
+      points = points.filter(q => !parts.some(b => q.x >= b.x - EPS && q.x < b.x + b.l - EPS && q.y >= b.y - EPS && q.y < b.y + b.w - EPS && q.z >= b.z - EPS && q.z < b.z + b.h - EPS));
       for (const q of corners(box,placed)) if (q.x < world.l - EPS && q.y < world.w - EPS && q.z < world.h - EPS && !points.some(o => same(o,q))) points.push(q);
       break;
     }
@@ -170,6 +258,7 @@ function level(placed: Work[], v: Vehicle, respect: boolean) {
   const cuts = [...new Set(placed.map(b => b.x))].sort((a,b) => a - b).filter(x => placed.every(b => b.x >= x - EPS || b.x + b.l <= x + EPS));
   for (let i = cuts.length - 1; i >= 0; i--) {
     const slab = placed.filter(b => b.x >= cuts[i] - EPS && (i === cuts.length - 1 || b.x < cuts[i + 1] - EPS)), total = tilt(placed,v.w), part = tilt(slab,v.w);
+    if (slab.some(b => b.cut)) continue; // o espelho de um L não é uma volta do mesmo L
     if (Math.abs(total - 2 * part) >= Math.abs(total) - EPS) continue;
     const flip = () => slab.forEach(b => { b.y = v.w - b.y - b.w; });
     flip();
@@ -213,7 +302,7 @@ export function pack({vehicle:v, units:asked, fixed = [], respect = true, budget
     if (performance.now() - start > budget || !best!.left.length && count >= known + 24) break;
   }
   if (!fixed.length) level(best!.placed,v,respect);
-  const placed = best!.placed.map(b => ({...b.unit!,axes:b.axes!,x:round(b.x + v.gap / 2),y:round(b.y + v.gap / 2),z:round(b.z),l:round(b.l - v.gap),w:round(b.w - v.gap),h:b.h}));
+  const placed = best!.placed.map(b => ({...b.unit!,axes:b.axes!,...(b.spin === undefined ? {} : {spin:b.spin}),x:round(b.x + v.gap / 2),y:round(b.y + v.gap / 2),z:round(b.z),l:round(b.l - v.gap),w:round(b.w - v.gap),h:b.h}));
   return {placed:[...fixed,...placed],left:[...best!.left,...[...apart].map(unit => ({unit,reason:'mix' as const}))].map(({unit:u,reason}) => ({key:u.key,goodsId:u.goodsId,stopId:u.stopId,reason})),tries:count,ms:Math.round(performance.now() - start)};
 }
 
@@ -239,8 +328,8 @@ export function sequence<T extends Box>(placed: T[], v: Pick<Vehicle,'door'>): T
 export const carries = <T extends Box>(box: Box, placed: T[]) => placed.filter(p => p.key !== box.key && onTop(p,box));
 export function inspect(box: Box, others: Box[], v: Vehicle): {ok: boolean; reason: string} {
   const stack: Work[] = [];
-  for (const p of [...obstacles(v),...others.filter(o => o.key !== box.key)].map(o => ({...o}) as Work).sort((a,b) => a.z - b.z)) put(p,stack,rests(p,stack).on);
-  const result = check({...box},stack,{l:v.l,w:v.w,h:v.h,side:v.door === 'side'});
+  for (const p of [...obstacles(v),...others.filter(o => o.key !== box.key)].map(o => ({...o}) as Work).sort((a,b) => a.z - b.z)) put(p,stack,rests(p,stack,v).on);
+  const result = check({...box},stack,{l:v.l,w:v.w,h:v.h,side:v.door === 'side',zones:zonesOf(v)});
   return result.ok ? {ok:true,reason:''} : result;
 }
 // Pousa uma peça num sítio à escolha: encosta ao vizinho com a folga e assenta no que estiver por baixo.
@@ -254,6 +343,8 @@ export function drop<T extends Box>(box: T, x: number, y: number, placed: Box[],
   };
   pull('x',v.l); pull('y',v.w);
   moved.x = round(moved.x); moved.y = round(moved.y);
+  const axis = lying(moved), across = axis === 'x' ? 'y' : 'x', bed = axis && others.flatMap((a,i) => others.slice(i + 1).flatMap(b => lying(a) === axis && lying(b) === axis ? valley(a,b,box.h / 2) ?? [] : [])).filter(p => Math.abs(p.s - moved[across] - box.h / 2) <= snap && !others.some(o => hits({...moved,[across]:p.s - box.h / 2,z:p.z - box.h / 2},o))).sort((a,b) => b.z - a.z)[0];
+  if (bed) { const next = {...moved,[across]:round(bed.s - box.h / 2),z:round(bed.z - box.h / 2)}, seen = inspect(next,others.filter(o => !o.fixed),v); if (seen.ok) return {box:next,...seen}; }
   moved.z = others.reduce((z,p) => contact(moved,p) > EPS ? Math.max(z,p.z + p.h) : z,0);
   return {box:moved,...inspect(moved,others.filter(o => !o.fixed),v)};
 }

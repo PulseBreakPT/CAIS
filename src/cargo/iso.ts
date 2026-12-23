@@ -1,5 +1,5 @@
 // Desenho isométrico em polígonos simples: serve as listas, o PDF e os aparelhos sem 3D.
-import {obstacles, type Box} from './pack';
+import {obstacles, solids, type Box} from './pack';
 import type {Vehicle} from './types';
 
 export interface Shape { points: [number, number][]; fill: string | null; stroke: string; width: number }
@@ -33,14 +33,15 @@ export function depthOrder<T extends Box>(boxes: T[]): T[] {
   return out;
 }
 export function isoScene(v: Vehicle, boxes: Box[], colorOf: (b: Box) => string, ink = '#8d8587') {
-  const {l,w,h} = v, frame = (...points: [number, number][]): Shape => ({points,fill:null,stroke:ink,width:1.4});
+  const {l,w,h} = v, fixed = obstacles(v), frame = (...points: [number, number][]): Shape => ({points,fill:null,stroke:ink,width:1.4});
   const wall = (points: [number, number][], fill: string): Shape => ({points,fill,stroke:ink,width:1.2});
   const shapes: Shape[] = [
     wall([at(0,0,0),at(l,0,0),at(l,w,0),at(0,w,0)],'#c9b796'),
     wall([at(0,0,0),at(0,w,0),at(0,w,h),at(0,0,h)],'#dddde2'),
     wall([at(0,0,0),at(l,0,0),at(l,0,h),at(0,0,h)],'#ececf0')
   ];
-  for (const b of depthOrder([...obstacles(v),...boxes])) shapes.push(...faces(b,b.fixed ? '#6d6467' : colorOf(b)));
+  for (const b of fixed.filter(o => o.wall)) shapes.push(wall([at(b.x,0,0),at(b.x,w,0),at(b.x,w,h),at(b.x,0,h)],'#d3e4f1'));
+  for (const b of depthOrder([...fixed.filter(o => !o.wall),...boxes.flatMap(solids)])) shapes.push(...faces(b,b.fixed ? '#6d6467' : colorOf(b)));
   shapes.push(frame(at(l,0,h),at(l,w,h),at(l,w,0)),frame(at(l,w,h),at(0,w,h)));
   const all = shapes.flatMap(s => s.points), xs = all.map(p => p[0]), ys = all.map(p => p[1]), pad = 6;
   const box = {x:Math.min(...xs) - pad,y:Math.min(...ys) - pad,w:Math.max(...xs) - Math.min(...xs) + pad * 2,h:Math.max(...ys) - Math.min(...ys) + pad * 2};

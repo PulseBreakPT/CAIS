@@ -11,6 +11,13 @@ Gestão de mercadoria e planos de carga em 3D. Escolhe-se o veículo, indica-se 
 - **Cais:** modo carregador em ecrã inteiro, leitura de códigos, recálculo quando falta ou aparece um volume, fotografias de prova, folha de carga e etiquetas em PDF.
 - **Escolha:** que veículo serve, divisão por viaturas, quantos cabem, rota mais curta, simulação de travagem, curva e arranque, pontos a amarrar.
 - **Negócio:** custo por viagem, poupança em euros e CO₂, orçamento de mudanças, espaço livre para vender, importação de Excel ou CSV, ligação para motorista ou cliente ver o plano sem conta.
+- **Dia:** junta as entregas por fazer e propõe as voltas: que veículo leva o quê, por que ordem e a que horas, respeitando horários dos clientes, capacidade, frio, regresso à base e a pausa de 45 minutos dos pesados. Os tempos são estimados sem trânsito e afinam-se com o que o motorista regista.
+- **Motorista:** uma paragem de cada vez, com o que tirar e onde está, recolhas, problemas, paletes trocadas, assinatura e fotografia.
+- **Armazém:** lista de recolha pela ordem de carregar ou por corredor, contagem com a câmara, movimentos com autor e paletes por devolver.
+- **Carga:** paletes montadas camada a camada, tubos, rolos e peças em L, divisórias e frio, recolhas a meio da rota, número de cintas (atrito, EN 12195-1:2010) e volume em tamanho real pela câmara nos telemóveis compatíveis.
+- **Frota e relatórios:** prazos de documentos e revisões, motoristas, ocupação, custo por entrega, veículos pouco usados e previsto contra real.
+- **Guias de transporte:** a aplicação não as emite. Prepara os dados para o programa certificado e guarda o número e o código da AT.
+- **Sem rede:** depois da primeira visita abre sem ligação (em `https` ou `localhost`), e o que se fizer segue quando a rede voltar.
 - **Equipa e API (com o servidor):** contas, convites, dados partilhados entre aparelhos, anúncios entre empresas e pedidos de plano por outros programas.
 
 ## Usar
@@ -55,7 +62,23 @@ curl https://o-seu-endereco/api/v1/plan \
   }'
 ```
 
-`vehicle` é o nome ou a matrícula de um veículo seu, ou `{"length","width","height","payload"}` (e, se quiser, `door: "rear" | "side"` e `gap`). Cada artigo aceita ainda `canTip`, `fragile`, `maxWeightOnTop` e `family: "food" | "chemical"`. A resposta traz `fits`, `summary`, `steps` (posição e frase para quem carrega), `left` (o que não coube e porquê) e `warnings`.
+`vehicle` é o nome ou a matrícula de um veículo seu, ou `{"length","width","height","payload"}` (e, se quiser, `door: "rear" | "side"` e `gap`). Cada artigo aceita ainda `canTip`, `fragile`, `maxWeightOnTop` `family: "food" | "chemical"`, `temperature: "dry" | "chilled" | "frozen"`, `shape` (`box`, `pallet`, `drum`, `tube`, `roll`, `corner` com `cutLength` e `cutWidth`) e `pickup: true` para recolher nessa paragem. A resposta traz `fits`, `summary`, `steps` (posição e frase para quem carrega), `left` (o que não coube e porquê) e `warnings`.
+
+### Entregar encomendas
+
+`POST /api/v1/orders` põe entregas na página Planear o dia. O mesmo número enviado outra vez atualiza a entrega, enquanto não estiver numa carga.
+
+```bash
+curl https://o-seu-endereco/api/v1/orders \
+  -H "Authorization: Bearer cais_..." -H "Content-Type: application/json" \
+  -d '{"source": "loja", "orders": [{
+    "number": "ENC-12", "customer": "Café Central", "phone": "210000000",
+    "address": "38.7200, -9.1400", "date": "2027-01-15", "from": "09:00", "to": "12:00",
+    "items": [{"code": "2000000000053", "name": "Caixa pequena", "quantity": 3}]
+  }]}'
+```
+
+Artigos desconhecidos são criados. Sem `length`, `width`, `height` e `weight`, ficam marcados para alguém os medir. Um programa sem servidor pode abrir `#receber-` seguido do mesmo JSON em base64url: a pessoa vê as entregas e aceita-as.
 
 ## Como está feito
 
@@ -63,7 +86,7 @@ React, TypeScript e Three.js (React Three Fiber). O cálculo corre num Web Worke
 
 | Pasta | O que tem |
 |---|---|
-| `src/cargo` | Cálculo, regras, forças, rota, custos, PDF e importação |
+| `src/cargo` | Cálculo, regras, forças e cintas, paletes, rota e dia, custos, PDF e importação |
 | `src/data` | Dados do aparelho, sincronização e partilha |
 | `src/view` | Desenho 3D |
 | `src/pages`, `src/ui`, `src/styles` | Páginas, peças comuns e estilos |

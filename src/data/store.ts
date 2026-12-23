@@ -1,27 +1,29 @@
 // Dados da aplicação: vivem no aparelho e, com conta, seguem para a equipa.
 import {useSyncExternalStore} from 'react';
 import {fold} from '../cargo/importer';
-import type {Goods, Load, LoadState, Vehicle} from '../cargo/types';
-import {seed} from './seed';
+import {contentOf} from '../cargo/pallets';
+import type {Driver, Goods, Load, LoadState, Move, Order, Swap, Vehicle} from '../cargo/types';
+import {DEPOT_SEED, seed} from './seed';
 
 export interface Offer { id: string; loadId: string; from: string; to: string; date: string; m3: number; kg: number; price: number; contact: string; note: string; open: boolean }
-export interface Settings { id: 'main'; company: string; contact: string; depot: string; lat: number | null; lon: number | null; fuelPrice: number; kmCost: number; base: number; m3: number; km: number; floor: number; vat: number }
-export interface Data { vehicles: Vehicle[]; goods: Goods[]; loads: Load[]; offers: Offer[]; settings: Settings[] }
+export interface Settings { id: 'main'; company: string; contact: string; depot: string; lat: number | null; lon: number | null; fuelPrice: number; kmCost: number; base: number; m3: number; km: number; floor: number; vat: number; nif: string; hour: number; dayStart: string; dayEnd: string }
+export interface Data { vehicles: Vehicle[]; goods: Goods[]; loads: Load[]; offers: Offer[]; settings: Settings[]; drivers: Driver[]; orders: Order[]; moves: Move[]; swaps: Swap[] }
 export type Kind = keyof Data;
 export type Item<K extends Kind> = Data[K][number];
-export const KINDS: Kind[] = ['vehicles','goods','loads','offers','settings'];
+export const KINDS: Kind[] = ['vehicles','goods','loads','offers','settings','drivers','orders','moves','swaps'];
 const KEY = 'cais-carga.v1';
 export const today = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Lisbon'}).format(new Date());
-export const SETTINGS: Settings = {id:'main',company:'',contact:'',depot:'',lat:null,lon:null,fuelPrice:1.6,kmCost:.18,base:90,m3:14,km:.9,floor:20,vat:23};
-const fresh = (): Data => ({...seed(today()),offers:[],settings:[{...SETTINGS}]});
-export const blank = (): Data => ({vehicles:seed(today()).vehicles,goods:[],loads:[],offers:[],settings:[{...SETTINGS}]});
+export const SETTINGS: Settings = {id:'main',company:'',contact:'',depot:'',lat:null,lon:null,fuelPrice:1.6,kmCost:.18,base:90,m3:14,km:.9,floor:20,vat:23,nif:'',hour:14,dayStart:'08:00',dayEnd:'18:00'};
+const none = {drivers:[],orders:[],moves:[],swaps:[]};
+const fresh = (): Data => ({...none,...seed(today()),offers:[],settings:[{...SETTINGS,...DEPOT_SEED}]});
+export const blank = (): Data => ({...none,vehicles:seed(today()).vehicles,goods:[],loads:[],offers:[],settings:[{...SETTINGS}]});
 // Completa registos de versões anteriores ou de ficheiros editados à mão.
 export function normal(raw: Partial<Data>): Data {
   if (!raw || !Array.isArray(raw.vehicles) || !Array.isArray(raw.goods) || !Array.isArray(raw.loads)) throw new Error('Este ficheiro não tem dados do Cais Carga.');
   return {
     vehicles:raw.vehicles,goods:raw.goods.map(g => ({...g,family:g.family ?? 'geral'})),
     loads:raw.loads.map(l => ({...l,aside:l.aside ?? [],loaded:l.loaded ?? [],photos:l.photos ?? [],dispatched:l.dispatched ?? {},km:l.km ?? 0,before:l.before ?? 0})),
-    offers:raw.offers ?? [],settings:[{...SETTINGS,...raw.settings?.[0]}]
+    offers:raw.offers ?? [],drivers:raw.drivers ?? [],orders:raw.orders ?? [],moves:raw.moves ?? [],swaps:raw.swaps ?? [],settings:[{...SETTINGS,...raw.settings?.[0]}]
   };
 }
 let kept = true;
@@ -63,20 +65,51 @@ export const nextNumber = () => 'C' + String(Math.max(0,...data.loads.map(l => N
 export function newLoad(more: Partial<Load> = {}): Load {
   return {id:uid(),number:nextNumber(),name:'',vehicleId:data.vehicles[0]?.id ?? '',date:today(),driver:'',state:'prep',stops:[{id:uid(),name:'Entrega 1',address:''}],lines:[],respect:true,aside:[],loaded:[],plan:null,km:0,before:0,photos:[],dispatched:{},...more};
 }
-// Ao sair, a mercadoria desce no armazém; ao voltar atrás, regressa.
-export function moveLoad(load: Load, state: LoadState) {
-  const gone = state === 'out' || state === 'done', was = load.state === 'out' || load.state === 'done';
-  let dispatched = load.dispatched;
-  if (gone && !was) {
-    dispatched = {};
-    for (const b of load.plan?.placed ?? []) dispatched[b.goodsId] = (dispatched[b.goodsId] ?? 0) + 1;
-    for (const [id,n] of Object.entries(dispatched)) { const g = data.goods.find(x => x.id === id); if (g) save('goods',{...g,stock:g.stock - n}); }
-  } else if (was && !gone) {
-    for (const [id,n] of Object.entries(dispatched)) { const g = data.goods.find(x => x.id === id); if (g) save('goods',{...g,stock:g.stock + n}); }
-    dispatched = {};
-  }
-  save('loads',{...load,state,dispatched});
+// Quem está a usar este aparelho, para os registos dizerem quem mexeu no quê.
+let account = '';
+export const setPerson = (name: string) => { account = name; };
+export const person = () => { if (account) return account; try { return localStorage.getItem('cais-carga.quem') ?? ''; } catch { return ''; } };
+export const namePerson = (name: string) => { try { localStorage.setItem('cais-carga.quem',name.trim()); } catch { /* só nesta sessão */ } };
+// Toda a mudança de quantidade passa por aqui, para o armazém ter sempre a explicação.
+export function shift(goodsId: string, delta: number, why: Move['why'], note = '', loadId?: string) {
+  const g = data.goods.find(x => x.id === goodsId);
+  if (!g || !delta) return;
+  const after = Math.round((g.stock + delta) * 1000) / 1000;
+  save('goods',{...g,stock:after});
+  save('moves',{id:uid(),at:new Date().toISOString(),goodsId,delta,after,why,by:person(),note,...(loadId ? {loadId} : {})});
 }
+// Uma palete montada gasta o que leva dentro, não uma «palete».
+function contents(id: string, n: number, into: Record<string,number>) {
+  const g = data.goods.find(x => x.id === id);
+  if (g?.build) contentOf(g.build).forEach((k,inner) => { into[inner] = (into[inner] ?? 0) + k * n; }); else into[id] = (into[id] ?? 0) + n;
+}
+const sent = (load: Load) => { const out: Record<string,number> = {}; for (const b of load.plan?.placed ?? []) contents(b.goodsId,1,out); return out; };
+// O que voltou ao armazém: recolhas feitas e mercadoria recusada.
+function came(load: Load) {
+  const out: Record<string,number> = {};
+  for (const line of load.lines) {
+    const issues = load.stops.find(s => s.id === line.stopId)?.proof?.issues.filter(i => i.lineId === line.id) ?? [], bad = (why: string) => issues.filter(i => i.why === why).reduce((s,i) => s + i.qty,0);
+    const n = line.pick ? line.qty - bad('falta') - bad('recusado') : bad('recusado');
+    if (n > 0) contents(line.goodsId,n,out);
+  }
+  return out;
+}
+// Ao sair, a mercadoria desce no armazém; ao entregar, entram as recolhas; ao voltar atrás, tudo se desfaz.
+export function moveLoad(asked: Load, state: LoadState, more: Partial<Load> = {}) {
+  const load = {...asked,...more}, gone = state === 'out' || state === 'done', was = asked.state === 'out' || asked.state === 'done';
+  let {dispatched,returned = {}} = load;
+  const each = (list: Record<string,number>, sign: 1 | -1, why: Move['why'], note: string) => Object.entries(list).forEach(([id,n]) => shift(id,sign * n,why,note,load.id));
+  if (asked.state === 'done' && state !== 'done') { each(returned,-1,'acerto',`${load.number} reaberta`); returned = {}; }
+  if (gone && !was) { dispatched = sent(load); each(dispatched,-1,'saida',load.number); }
+  else if (was && !gone) { each(dispatched,1,'acerto',`${load.number} voltou atrás`); dispatched = {}; }
+  if (state === 'done' && asked.state !== 'done') { returned = came(load); each(returned,1,'devolucao',load.number); }
+  // O que não se conseguiu entregar volta a ficar por planear.
+  if (state === 'done' && asked.state !== 'done') for (const s of load.stops) if (s.proof && !s.proof.by) { const o = data.orders.find(x => x.id === s.orderId); if (o) save('orders',{...o,loadId:''}); }
+  const now = new Date().toISOString();
+  save('loads',{...load,state,dispatched,returned,...(gone ? {left:load.left ?? now} : {left:undefined}),...(state === 'done' ? {back:load.back ?? now} : {back:undefined})});
+}
+export type OrderState = 'open' | 'planned' | 'out' | 'done';
+export function orderState(o: Order, loads: Load[]): OrderState { const l = o.loadId && loads.find(x => x.id === o.loadId); return !l ? 'open' : l.state === 'done' ? 'done' : l.state === 'out' ? 'out' : 'planned'; }
 export const findGoods = (code: string) => data.goods.find(g => g.code && g.code === code);
 export const matches = (text: string, ...parts: (string | undefined)[]) => { const all = fold(parts.join(' ')); return fold(text).split(/\s+/).every(w => all.includes(w)); };
 export {fold};

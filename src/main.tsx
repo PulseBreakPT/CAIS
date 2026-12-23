@@ -9,3 +9,5 @@ document.getElementById('icons')!.innerHTML = icons;
 window.addEventListener('pagehide',flush);
 createRoot(document.getElementById('app')!).render(<App/>);
 connect();
+if (__OFFLINE__ && 'serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('./sw.js').catch(() => { /* fica sem modo sem rede */ });
+declare const __OFFLINE__: boolean;

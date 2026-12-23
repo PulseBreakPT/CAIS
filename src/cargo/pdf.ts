@@ -82,6 +82,35 @@ export async function labelsPdf(load: Load, v: Vehicle, order: Placed[], goods: 
   });
   doc.save(`etiquetas-${load.number}.pdf`);
 }
+// Lista de recolha: o que tirar das prateleiras, pela ordem em que entra no veículo.
+export async function pickPdf(load: Load, v: Vehicle, rows: {goods: Goods; qty: number; first: number}[]) {
+  const doc = await open(), W = 210; let y = 48;
+  const top = () => { head(doc,'Lista de recolha',load.number,W); };
+  top(); text(doc,load.name || 'Carga ' + load.number,12,33,{size:17,bold:true,max:186}); text(doc,[v.name,v.plate,day(load.date)].filter(Boolean).join('   ·   '),12,40,{color:SOFT});
+  for (const r of rows) {
+    if (y > 276) { doc.addPage(); top(); y = 30; }
+    doc.setDrawColor(...SOFT); doc.setLineWidth(.3); doc.rect(13,y + 2,5,5); text(doc,r.goods.spot || 'sem lugar',24,y + 6.4,{size:r.goods.spot ? 13 : 9,bold:true,color:r.goods.spot ? INK : SOFT,max:28});
+    text(doc,`${r.qty} ×`,68,y + 6.4,{size:13,bold:true,color:RED,align:'right'}); text(doc,r.goods.name,72,y + 5,{size:11,bold:true,max:80}); text(doc,[r.goods.code,`entra no passo ${r.first}`].filter(Boolean).join('  ·  '),72,y + 9.4,{size:8,color:SOFT});
+    y += 12.5; doc.setDrawColor(...LINE); doc.setLineWidth(.2); doc.line(12,y,198,y);
+  }
+  doc.save(`recolha-${load.number}.pdf`);
+}
+// Dados para a guia de transporte. Não é um documento fiscal, e a própria folha o diz.
+export async function guidePdf(load: Load, v: Vehicle, s: {company: string; nif: string; depot: string}, rows: {stop: Load['stops'][number]; nif: string; items: {code: string; name: string; qty: number}[]}[]) {
+  const doc = await open(), W = 210;
+  rows.forEach((r,i) => {
+    if (i) doc.addPage();
+    head(doc,'Dados para a guia de transporte',load.number,W);
+    doc.setFillColor(255,243,209); doc.rect(12,27,186,13,'F'); text(doc,'Não é uma guia de transporte nem substitui o documento comunicado à AT. Serve para o preencher no programa certificado.',16,33,{size:9.5,bold:true,color:[122,75,0],max:178});
+    let y = 51;
+    const fact = (k: string, val: string, x: number, at: number) => { text(doc,k,x,at,{size:8.5,color:SOFT}); text(doc,val || 'por preencher',x,at + 5,{size:11,bold:Boolean(val),color:val ? INK : SOFT,max:88}); };
+    fact('Remetente',s.company,12,y); fact('NIF do remetente',s.nif,110,y); y += 14; fact('Destinatário',r.stop.name,12,y); fact('NIF do destinatário',r.nif,110,y); y += 14;
+    fact('Local de carga',s.depot,12,y); fact('Local de descarga',r.stop.address,110,y); y += 18; fact('Início do transporte',`${day(load.date)}${load.start ? ', ' + load.start : ''}`,12,y); fact('Matrícula',v.plate,110,y); y += 14; fact('Número da guia emitida',r.stop.guide?.number ?? '',12,y); fact('Código da AT',r.stop.guide?.code ?? '',110,y); y += 18;
+    doc.setFillColor(243,243,246); doc.rect(12,y - 5,186,7,'F'); text(doc,'Código',14,y,{size:8,bold:true,color:SOFT}); text(doc,'Designação',52,y,{size:8,bold:true,color:SOFT}); text(doc,'Quantidade',196,y,{size:8,bold:true,color:SOFT,align:'right'}); y += 8;
+    for (const x of r.items) { if (y > 280) { doc.addPage(); head(doc,'Dados para a guia de transporte',load.number,W); y = 32; } text(doc,x.code || '-',14,y,{size:9.5}); text(doc,x.name,52,y,{size:10,max:120}); text(doc,nf(x.qty),196,y,{size:10.5,bold:true,align:'right'}); y += 3; doc.setDrawColor(...LINE); doc.setLineWidth(.2); doc.line(12,y,198,y); y += 5.5; }
+  });
+  doc.save(`dados-guia-${load.number}.pdf`);
+}
 export interface Quote { customer: string; date: string; from: string; to: string; items: {name: string; qty: number; m3: number}[]; m3: number; vehicle: string; trips: number; lines: {name: string; value: number}[]; net: number; vat: number; vatRate: number; total: number; company: string; contact: string }
 export async function quotePdf(q: Quote) {
   const doc = await open(), W = 210;

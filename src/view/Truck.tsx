@@ -2,6 +2,7 @@
 import {useLayoutEffect, useMemo} from 'react';
 import {useThree} from '@react-three/fiber';
 import * as THREE from 'three';
+import {zonesOf} from '../cargo/pack';
 import type {Vehicle} from '../cargo/types';
 import {floorOf} from './Stage';
 
@@ -53,6 +54,11 @@ export function Truck({vehicle:v}: {vehicle: Vehicle}) {
     <mesh position={[0,floor + H / 2,0]}><boxGeometry args={[L,H,W]}/><meshStandardMaterial color="#eceaf0" side={THREE.BackSide} transparent opacity={.2} depthWrite={false} roughness={1}/></mesh>
     <group position={[0,floor + H / 2,0]}><Frame l={L} h={H} w={W}/></group>
     {v.arches && [-1,1].map(s => <mesh key={s} position={[axle(v.arches!.x + v.arches!.l / 2),floor + v.arches!.h * M / 2,s * (W / 2 - v.arches!.w * M / 2)]} castShadow receiveShadow><boxGeometry args={[v.arches!.l * M,v.arches!.h * M,v.arches!.w * M]}/><meshStandardMaterial color="#6d6467" roughness={.8}/></mesh>)}
+    {/* zonas de frio e divisórias */}
+    {zonesOf(v).map((z,i,all) => <group key={i}>
+      {z.temp !== 'seco' && <mesh position={[axle((z.from + z.to) / 2),floor + .006,0]} rotation-x={-Math.PI / 2}><planeGeometry args={[(z.to - z.from) * M - .04,W - .02]}/><meshStandardMaterial color={z.temp === 'fresco' ? '#a8d8f0' : '#5aa9e6'} roughness={.6}/></mesh>}
+      {i < all.length - 1 && <mesh position={[axle(z.to),floor + H / 2,0]}><boxGeometry args={[.04,H,W]}/><meshStandardMaterial color="#dfeaf2" transparent opacity={.34} roughness={.4} depthWrite={false}/></mesh>}
+    </group>)}
     {/* portas de trás abertas */}
     {doorW > 0 && [-1,1].map(s => <group key={s} position={[rear,floor + H / 2,s * W / 2]} rotation-y={s * -2.75}>
       <mesh position={[0,0,-s * doorW / 2]} castShadow><boxGeometry args={[.035,H,doorW - .02]}/><meshStandardMaterial color={v.body === 'van' ? RED : '#e9e7ea'} roughness={.5} transparent opacity={.9}/></mesh>

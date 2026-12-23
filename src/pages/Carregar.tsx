@@ -1,6 +1,6 @@
 // Modo carregador: um volume de cada vez, letras grandes, para usar no cais com o telemóvel ou um tablet.
 import {useEffect, useMemo, useState} from 'react';
-import {poseText, where} from '../cargo/plan';
+import {fitted, poseText, where} from '../cargo/plan';
 import {go} from '../data/router';
 import type {Placed} from '../cargo/types';
 import {getData, moveLoad, patchLoad, useData} from '../data/store';
@@ -13,7 +13,7 @@ import {readCode} from './scan';
 import {colorer, isOpen, stepsOf, stopColor, usePlan} from './shared';
 
 export function Carregar({id}: {id: string}) {
-  const {loads,vehicles,goods} = useData(d => d), load = loads.find(l => l.id === id), v = vehicles.find(x => x.id === load?.vehicleId), {busy} = usePlan(load,v,goods), [turn,setTurn] = useState(0);
+  const {loads,vehicles,goods} = useData(d => d), load = loads.find(l => l.id === id), own = vehicles.find(x => x.id === load?.vehicleId), zones = load?.zones, v = useMemo(() => own && fitted(own,{zones}),[own,zones]), {busy} = usePlan(load,own,goods), [turn,setTurn] = useState(0);
   const order = useMemo(() => load ? stepsOf(load,v) : [],[load?.plan,load?.loaded,v]), color = useMemo(() => load ? colorer(load.stops.length > 1 ? 'entrega' : 'artigo',goods,load) : () => '#fff',[load,goods]); // eslint-disable-line
   const at = load?.loaded.filter(k => order.some(b => b.key === k)).length ?? 0, now = order[at], started = Boolean(load && v);
   // O ecrã não se apaga a meio do carregamento.

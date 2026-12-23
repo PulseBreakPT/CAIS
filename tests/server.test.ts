@@ -60,3 +60,20 @@ test('API: chave obrigatória, pedido validado e plano possível',async () => {
   expect(out).toMatchObject({fits:true,summary:{placed:12,left:0,weight:130}}); expect(out.steps[0]).toMatchObject({step:1,stop:2,z:0});
   expect(() => readRequest({vehicle:{length:330,width:178,height:190,payload:1300},items:[{length:-1}]},[],[])).toThrow(/items\[0\]\.length/);
 });
+test('API de pedidos: cria, atualiza e não mexe no que já está planeado',async () => {
+  const {key} = (await ana('/keys',{name:'WoobzY'})).data, auth = {Authorization:'Bearer ' + key}, call = (body: unknown) => person()('/v1/orders',body,'POST',auth);
+  expect((await person()('/v1/orders',{number:'1'})).status).toBe(401);
+  const order = {source:'woobzy',number:'E-77',customer:'Loja do centro',address:'38.72, -9.14',items:[{name:'Candeeiro',quantity:2,length:30,width:30,height:60,weight:3},{name:'Tapete',quantity:1}]};
+  expect((await call(order)).data).toMatchObject({orders:[{number:'E-77',result:'created'}],newGoods:[{name:'Candeeiro',needsSize:false},{name:'Tapete',needsSize:true}]});
+  expect((await call({...order,note:'Tocar à porta'})).data).toMatchObject({orders:[{result:'updated'}],newGoods:[]});
+  const rows = (await rui('/sync',{since:0,changes:[]})).data.rows, saved = rows.find((r: any) => r.kind === 'orders'); // eslint-disable-line
+  expect(saved.data.note).toBe('Tocar à porta');
+  await rui('/sync',{since:0,changes:[{kind:'orders',id:saved.id,base:saved.version,data:{...saved.data,loadId:'c9'}}]});
+  expect((await call({...order,note:'outra'})).data.orders[0].result).toBe('planned');
+  expect((await call({...order,items:[]})).status).toBe(400);
+});
+test('API de planos: frio, formas e recolhas',async () => {
+  const ask = readRequest({vehicle:{length:400,width:200,height:200,payload:1500,zones:[{until:150,temperature:'frozen'},{until:400,temperature:'dry'}]},items:[{name:'Gelado',length:40,width:30,height:30,weight:5,quantity:5,temperature:'frozen'},{name:'Tubo',length:200,width:20,height:20,weight:5,quantity:9,shape:'tube'},{name:'Vazia',length:120,width:80,height:15,weight:20,quantity:2,pickup:true}]},[],[]);
+  const out = answer(ask,solve(jobOf(ask)));
+  expect(out.fits).toBe(true); expect(out.pickups).toMatchObject([{stop:1,left:0}]); expect(out.steps.filter(s => s.name === 'Gelado').every(s => s.x + s.length <= 150)).toBe(true);
+});

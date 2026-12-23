@@ -4,19 +4,24 @@ import {go, useHash} from './data/router';
 import {matches, useData} from './data/store';
 import {close, DialogHost, pop, toast} from './ui/dialogs';
 import {Btn, dims, Icon, IconBtn} from './ui/kit';
+import {Armazem} from './pages/Armazem';
 import {Carga} from './pages/Carga';
 import {Cargas, createLoad} from './pages/Cargas';
 import {Carregar} from './pages/Carregar';
 import {Access, Definicoes} from './pages/Definicoes';
+import {Dia, newOrder, OrderForm} from './pages/Dia';
 import {Espaco} from './pages/Espaco';
 import {createGoods, Mercadoria} from './pages/Mercadoria';
 import {ListaCliente, Mudancas} from './pages/Mudancas';
+import {Motorista} from './pages/Motorista';
 import {Painel} from './pages/Painel';
+import {Receber} from './pages/Receber';
+import {Relatorios} from './pages/Relatorios';
 import {isOpen} from './pages/shared';
 import {Veiculos} from './pages/Veiculos';
 import {Ver} from './pages/Ver';
 
-const NAV: [string,string,string][] = [['painel','Painel','LayoutGrid'],['cargas','Cargas','Truck'],['mercadoria','Mercadoria','Box'],['veiculos','Veículos','Van'],['mudancas','Mudanças','House'],['espaco','Espaço livre','Tag']];
+const NAV: [string,string,string][] = [['painel','Painel','LayoutGrid'],['dia','Planear o dia','CalendarDays'],['cargas','Cargas','Truck'],['motorista','Motorista','Route'],['armazem','Armazém','Package'],['mercadoria','Mercadoria','Box'],['veiculos','Frota','Van'],['relatorios','Relatórios','ChartNoAxesColumnIncreasing'],['mudancas','Mudanças','House'],['espaco','Espaço livre','Tag']];
 const keep = (key: string, value: string) => { try { localStorage.setItem(key,value); } catch { /* só nesta sessão */ } };
 const setTheme = (t: string) => { document.documentElement.dataset.theme = t; document.querySelector<HTMLMetaElement>('meta[name=theme-color]')?.setAttribute('content',t === 'dark' ? '#1b1819' : '#1f1b1c'); keep('cais-carga.tema',t); };
 function Find() {
@@ -37,14 +42,15 @@ export function App() {
   useEffect(() => { document.title = `${name === 'ver' ? 'Plano de carga' : title} · Cais Carga`; },[title,name]);
   const flip = () => { const t = theme === 'dark' ? 'light' : 'dark'; setTheme(t); showTheme(t); };
   const isPublic = name === 'ver' || name === 'lista';
+  if (name === 'motorista' && arg) return <><Motorista key={arg} id={arg}/><DialogHost/></>;
   if (name === 'carregar') return <><Carregar id={arg}/><DialogHost/></>;
-  const view = name === 'carga' ? <Carga key={arg} id={arg}/> : name === 'cargas' ? <Cargas/> : name === 'mercadoria' ? <Mercadoria/> : name === 'veiculos' ? <Veiculos/> : name === 'mudancas' ? <Mudancas code={arg}/> : name === 'espaco' ? <Espaco/> : name === 'definicoes' || name === 'convite' ? <Definicoes/> : <Painel/>;
+  const view = name === 'carga' ? <Carga key={arg} id={arg}/> : name === 'cargas' ? <Cargas/> : name === 'mercadoria' ? <Mercadoria/> : name === 'veiculos' ? <Veiculos tab={arg}/> : name === 'dia' ? <Dia/> : name === 'motorista' ? <Motorista id=""/> : name === 'armazem' ? <Armazem tab={arg}/> : name === 'relatorios' ? <Relatorios/> : name === 'receber' ? <Receber code={arg}/> : name === 'mudancas' ? <Mudancas code={arg}/> : name === 'espaco' ? <Espaco/> : name === 'definicoes' || name === 'convite' ? <Definicoes/> : <Painel/>;
   const logo = <><img src="./assets/icone.svg" width="36" height="36" alt=""/><span className="brand-name">{company || 'Cais Carga'}<small>{company ? 'Cais Carga' : 'Planos de carga em 3D'}</small></span></>;
   if (isPublic) return <div className="workspace is-public"><div className="workspace-main"><header className="topbar"><div className="top-left"><span className="brand">{logo}</span></div><div className="tools"><IconBtn icon={theme === 'dark' ? 'Sun' : 'Moon'} label="Mudar tema" onClick={flip}/></div></header>{name === 'ver' ? <Ver code={arg}/> : <ListaCliente code={arg}/>}</div><DialogHost/></div>;
-  const create = () => pop('Criar',<div className="tool-choices"><Btn icon="Truck" onClick={() => { close(); createLoad(); }}>Nova carga</Btn><Btn icon="Box" onClick={() => createGoods()}>Novo artigo</Btn><Btn icon="House" onClick={() => { close(); go('mudancas'); }}>Orçamento de mudança</Btn></div>,'tools-dialog');
+  const create = () => pop('Criar',<div className="tool-choices"><Btn icon="Truck" onClick={() => { close(); createLoad(); }}>Nova carga</Btn><Btn icon="CalendarDays" onClick={() => pop('Nova entrega',<OrderForm isNew order={newOrder()}/>,'record-dialog')}>Nova entrega</Btn><Btn icon="Box" onClick={() => createGoods()}>Novo artigo</Btn><Btn icon="House" onClick={() => { close(); go('mudancas'); }}>Orçamento de mudança</Btn></div>,'tools-dialog');
   const menu = () => pop('Menu',<><button type="button" className="menu-search" onClick={find}><Icon name="Search"/>Procurar</button><nav className="links"><div className="group"><Links page={page}/></div><div className="group utility"><a className="nav-link" href="#definicoes"><Icon name="Settings"/>Definições</a><button type="button" className="nav-link" onClick={() => { flip(); close(); }}><Icon name={theme === 'dark' ? 'Sun' : 'Moon'}/>Mudar tema</button></div></nav></>,'drawer');
   return <div className={`workspace${slim ? ' collapsed' : ''}`}><a className="skip" href="#main" onClick={e => { e.preventDefault(); const m = document.getElementById('main'); m?.setAttribute('tabindex','-1'); m?.focus(); }}>Saltar para o conteúdo</a>
     <aside className="sidebar"><a className="brand" href="#painel">{logo}</a><nav className="links" aria-label="Navegação principal"><div className="group"><Links page={page}/></div></nav><div className="links is-end"><div className="group utility"><a className={`nav-link${page === 'definicoes' ? ' active' : ''}`} href="#definicoes" title="Definições" aria-label="Definições"><Icon name="Settings"/></a><button type="button" className="nav-link" aria-label="Mudar tema" title="Mudar tema" onClick={flip}><Icon name={theme === 'dark' ? 'Sun' : 'Moon'}/></button><button type="button" className="nav-link" aria-label="Texto maior" title="Texto maior" aria-pressed={large} onClick={() => { const v = large ? 'normal' : 'large'; document.documentElement.dataset.textSize = v; keep('cais-carga.texto',v); setLarge(!large); }}><b className="text-size">{large ? 'A−' : 'A+'}</b></button></div></div></aside>
-    <div className="workspace-main"><header className="topbar"><div className="top-left"><IconBtn icon="PanelLeft" className="collapse" label={slim ? 'Abrir menu' : 'Recolher menu'} onClick={() => { setSlim(!slim); keep('cais-carga.menu',slim ? '' : '1'); }}/><i className="divider"/><span className="location">{name === 'carga' ? <a href="#cargas"><Icon name="ArrowLeft" size={17}/>Todas as cargas</a> : <strong>{title}</strong>}</span><a className="mobile-home" href="#painel">{logo}</a></div><div className="tools"><button type="button" className="search" onClick={find} aria-label="Procurar"><Icon name="Search" size={18}/><span>Procurar</span><kbd>Ctrl K</kbd></button><a className="cloud-state" href="#definicoes" data-mode={cloud.error ? 'late' : cloud.mode}><i/><span>{cloud.mode === 'in' ? cloud.error ? 'Sem ligação' : cloud.me!.name : 'Só neste aparelho'}</span></a></div></header>{view}</div>
+    <div className="workspace-main"><header className="topbar"><div className="top-left"><IconBtn icon="PanelLeft" className="collapse" label={slim ? 'Abrir menu' : 'Recolher menu'} onClick={() => { setSlim(!slim); keep('cais-carga.menu',slim ? '' : '1'); }}/><i className="divider"/><span className="location">{name === 'carga' ? <a href="#cargas"><Icon name="ArrowLeft" size={17}/>Todas as cargas</a> : <strong>{title}</strong>}</span><a className="mobile-home" href="#painel">{logo}</a></div><div className="tools"><button type="button" className="search" onClick={find} aria-label="Procurar"><Icon name="Search" size={18}/><span>Procurar</span><kbd>Ctrl K</kbd></button><a className="cloud-state" href="#definicoes" data-mode={cloud.error || cloud.offline ? 'late' : cloud.mode}><i/><span>{cloud.mode === 'in' ? cloud.offline || cloud.error ? cloud.pending ? `Sem rede, ${cloud.pending} por enviar` : 'Sem rede' : cloud.me!.name : 'Só neste aparelho'}</span></a></div></header>{view}</div>
     <nav className="mobile" aria-label="Acessos rápidos">{([['painel','Painel','LayoutGrid'],['cargas','Cargas','Truck']] as const).map(([id,t,ic]) => <a key={id} className={`mobile-link${page === id ? ' active' : ''}`} href={'#' + id} aria-current={page === id ? 'page' : undefined}><Icon name={ic}/>{t}</a>)}<IconBtn icon="Plus" className="fab" label="Criar" onClick={create}/><a className={`mobile-link${page === 'mercadoria' ? ' active' : ''}`} href="#mercadoria"><Icon name="Box"/>Mercadoria</a><button type="button" className="mobile-link" onClick={menu}><Icon name="Menu"/>Menu</button></nav><DialogHost/></div>;
 }

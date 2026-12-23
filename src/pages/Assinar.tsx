@@ -1,0 +1,15 @@
+import {useEffect, useRef, useState} from 'react';
+import {Btn} from '../ui/kit';
+
+// Assinatura com o dedo. Devolve uma imagem, ou vazio se ninguém assinou.
+export function SignaturePad({onValue}: {onValue: (url: string) => void}) {
+  const ref = useRef<HTMLCanvasElement>(null), last = useRef<[number,number] | null>(null), [ink,setInk] = useState(false);
+  const wipe = () => { const c = ref.current!, g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0,0,c.width,c.height); g.strokeStyle = '#1f1b1c'; g.lineWidth = 5; g.lineCap = g.lineJoin = 'round'; };
+  useEffect(() => { const c = ref.current!, r = c.getBoundingClientRect(); c.width = Math.round(r.width * 2) || 800; c.height = Math.round(r.height * 2) || 360; wipe(); },[]);
+  const at = (e: React.PointerEvent): [number,number] => { const c = ref.current!, r = c.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * c.width,(e.clientY - r.top) / r.height * c.height]; };
+  return <div className="sign"><span>Assinatura de quem recebe</span>
+    <canvas ref={ref} aria-label="Assine aqui com o dedo" data-testid="signature" onPointerDown={e => { e.preventDefault(); ref.current!.setPointerCapture(e.pointerId); last.current = at(e); }}
+      onPointerMove={e => { if (!last.current) return; const g = ref.current!.getContext('2d')!, p = at(e); g.beginPath(); g.moveTo(...last.current); g.lineTo(...p); g.stroke(); last.current = p; if (!ink) setInk(true); }}
+      onPointerUp={() => { last.current = null; if (ink) onValue(ref.current!.toDataURL('image/png')); }} onPointerCancel={() => { last.current = null; }}/>
+    <Btn icon="RotateCcw" disabled={!ink} onClick={() => { wipe(); setInk(false); onValue(''); }}>Limpar assinatura</Btn></div>;
+}
