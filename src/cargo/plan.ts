@@ -1,19 +1,20 @@
 // Da carga escrita pela pessoa ao plano: unidades, avisos e instruções.
-import {blocked, lying, measure, pack, zonesOf, type Box} from './pack';
+import {deckOf, hasTrailer, onDeck, packBoth, trainOf} from './decks';
+import {blocked, lying, measure, zonesOf, type Box} from './pack';
 import type {Goods, Left, Load, Placed, Reason, Stage, Temp, Unit, Vehicle} from './types';
 
 export const MAX_UNITS = 600;
 export const REASONS: Record<Reason,string> = {
   temp:'Precisa de frio e este veículo não tem uma zona a essa temperatura',
   size:'Não cabe neste veículo, em nenhuma posição permitida', door:'Não passa na porta', weight:'Passava o peso máximo do veículo',
-  space:'Já não há lugar que cumpra as regras', mix:'Não pode viajar com o resto: alimentos e químicos vão separados', manual:'Retirado à mão'
+  space:'Já não há lugar que cumpra as regras', adr:'O ADR não deixa ir no mesmo veículo que o resto', mix:'Não pode viajar com o resto: alimentos e químicos vão separados', manual:'Retirado à mão'
 };
 export const goodsMap = (goods: Goods[]) => new Map(goods.map(g => [g.id,g]));
 export const TEMP_NAMES: Record<Temp,string> = {seco:'Seco',fresco:'Fresco',congelado:'Congelado'};
 // Que medida é o eixo de um cilindro. Só conta como redondo se as outras duas forem iguais.
 export const roundOf = (g: Pick<Goods,'kind' | 'l' | 'w' | 'h'>): 0 | 2 | undefined => g.kind === 'tubo' && g.w === g.h ? 0 : (g.kind === 'rolo' || g.kind === 'bidao') && g.l === g.w ? 2 : undefined;
 // As zonas podem mudar de carga para carga, quando a divisória é móvel.
-export const fitted = (v: Vehicle, load: Pick<Load,'zones'>): Vehicle => load.zones ? {...v,zones:load.zones} : v;
+export const fitted = (v: Vehicle, load: Pick<Load,'zones' | 'solo'>): Vehicle => load.zones || load.solo && v.trailer ? {...v,...(load.zones ? {zones:load.zones} : {}),...(load.solo ? {trailer:null} : {})} : v;
 export function unitsOf(load: Pick<Load,'lines' | 'stops'>, goods: Map<string,Goods>, picks = false): Unit[] {
   return load.lines.flatMap(line => {
     const g = goods.get(line.goodsId);
@@ -22,9 +23,10 @@ export function unitsOf(load: Pick<Load,'lines' | 'stops'>, goods: Map<string,Go
     const stop = Math.max(0,load.stops.findIndex(s => s.id === line.stopId));
     return Array.from({length:line.qty},(_,i) => ({key:`${line.id}-${i}`,goodsId:g.id,name:g.name,stopId:load.stops[stop]?.id ?? '',stop,family:g.family,
       l:g.l,w:g.w,h:g.h,weight:g.weight,maxTop:g.fragile ? 0 : g.maxTop,turn:g.turn,tip:g.tip,
-      ...(g.temp && g.temp !== 'seco' ? {temp:g.temp} : {}),...(g.kind === 'canto' && g.cut ? {cut:g.cut} : {}),...(round === undefined ? {} : {round}),...(picks ? {pick:true} : {})}));
+      ...(g.temp && g.temp !== 'seco' ? {temp:g.temp} : {}),...(g.kind === 'canto' && g.cut ? {cut:g.cut} : {}),...(round === undefined ? {} : {round}),...(g.adr ? {adr:g.adr} : {}),...(picks ? {pick:true} : {})}));
   });
 }
+// Num conjunto, as recolhas usam o espaço livre das duas caixas.
 // Paragem a paragem: sai o que se entrega, entra o que se recolhe no espaço que ficou livre.
 export function stagesOf(load: Pick<Load,'lines' | 'stops'>, v: Vehicle, goods: Map<string,Goods>, placed: Placed[], tries = 24): Stage[] {
   const picks = unitsOf(load,goods,true);
@@ -34,9 +36,9 @@ export function stagesOf(load: Pick<Load,'lines' | 'stops'>, v: Vehicle, goods: 
     const units = picks.filter(u => u.stop === i);
     if (!units.length) return;
     const fixed = [...placed.filter(b => b.stop > i),...taken];
-    let result = pack({vehicle:v,units,fixed,budget:700,tries}), moves = false;
+    let result = packBoth({vehicle:v,units,fixed,budget:700,tries}), moves = false;
     // Sem caminho livre até à porta, tenta com a hipótese de desviar carga.
-    if (result.left.length) { const loose = pack({vehicle:v,units,fixed,respect:false,budget:700,tries}); if (loose.left.length < result.left.length) { result = loose; moves = true; } }
+    if (result.left.length) { const loose = packBoth({vehicle:v,units,fixed,respect:false,budget:700,tries}); if (loose.left.length < result.left.length) { result = loose; moves = true; } }
     const now = result.placed.filter(b => !fixed.some(f => f.key === b.key));
     taken.push(...now); out.push({stopId:s.id,placed:now,left:result.left,moves});
   });
@@ -46,7 +48,8 @@ export function stagesOf(load: Pick<Load,'lines' | 'stops'>, v: Vehicle, goods: 
 export function signature(load: Load, raw: Vehicle, goods: Map<string,Goods>) {
   const v = fitted(raw,load);
   const text = JSON.stringify([v.l,v.w,v.h,v.payload,v.gap,v.door,v.doorW,v.doorH,v.arches,v.front,v.rear,v.zones?.length ? v.zones : v.temp ?? 'seco',load.respect,load.aside,load.stops.map(s => s.id),
-    load.lines.map(n => { const g = goods.get(n.goodsId); return [n.id,n.qty,n.stopId,n.pick ? 1 : 0,g && [g.l,g.w,g.h,g.weight,g.turn,g.tip,g.fragile,g.maxTop,g.name,g.family,g.temp ?? 'seco',g.kind === 'canto' ? g.cut : null,roundOf(g) ?? -1]]; })]);
+    load.lines.map(n => { const g = goods.get(n.goodsId); return [n.id,n.qty,n.stopId,n.pick ? 1 : 0,g && [g.l,g.w,g.h,g.weight,g.turn,g.tip,g.fragile,g.maxTop,g.name,g.family,g.temp ?? 'seco',g.kind === 'canto' ? g.cut : null,roundOf(g) ?? -1,...(g.adr ? [[g.adr.un,g.adr.label,g.adr.sub,g.adr.lq ? 1 : 0]] : [])]]; }),
+    ...(load.style && load.style !== 'normal' ? [load.style] : []),...(hasTrailer(v,load) ? [v.trailer!.l,v.trailer!.w,v.trailer!.h,v.trailer!.payload,v.trailer!.doorW,v.trailer!.doorH,v.trailer!.front,v.trailer!.rear,v.trailer!.centre,v.trailer!.hitch,v.trailer!.temp ?? 'seco',v.train ?? 0] : [])]);
   let hash = 5381;
   for (let i = 0; i < text.length; i++) hash = hash * 33 + text.charCodeAt(i) >>> 0;
   return hash.toString(36) + '-' + text.length;
@@ -69,7 +72,14 @@ export function notices(placed: Placed[], v: Vehicle): Notice[] {
   if (rolls.length) out.push({tone:'amber',title:'Calçar o que rola',text:`${rolls.length === 1 ? 'Há 1 volume redondo deitado' : `Há ${rolls.length} volumes redondos deitados`}. Ponha calços dos dois lados de cada camada.`});
   return out;
 }
-export const axleNames = (v: Vehicle): [string,string] => v.body === 'semi' ? ['Engate do trator','Eixos do reboque'] : ['Eixo da frente','Eixo de trás'];
+// Avisos das duas caixas e do conjunto.
+export function allNotices(placed: Placed[], v: Vehicle): Notice[] {
+  if (!v.trailer) return notices(placed,v);
+  const train = trainOf(v,placed), out = ([0,1] as const).flatMap(d => notices(onDeck(placed,d),deckOf(v,d,placed)).map(n => ({...n,title:`${d ? 'Reboque' : 'Camião'}: ${n.title[0].toLowerCase() + n.title.slice(1)}`})));
+  if (train && train.total > train.max) out.unshift({tone:'red',title:'Conjunto com peso a mais',text:`Camião e reboque ficam com ${kg(train.total)}, o limite é ${kg(train.max)}.`});
+  return out;
+}
+export const axleNames = (v: Vehicle): [string,string] => v.body === 'trailer' ? [v.front.x < 0 ? 'Engate' : 'Eixo da frente','Eixos de trás'] : v.body === 'semi' ? ['Engate do trator','Eixos do reboque'] : ['Eixo da frente','Eixo de trás'];
 
 // Explica o lugar como se fala no armazém. Esquerda e direita são as de quem olha da porta de trás para a cabina.
 export function where(box: Box, placed: Box[], v: Vehicle): string {

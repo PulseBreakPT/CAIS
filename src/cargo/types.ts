@@ -11,14 +11,21 @@ export type Family = 'geral' | 'alimentos' | 'quimicos';
 export type Axes = [number, number, number];
 export interface Axle { x: number; tare: number; max: number }
 export interface Vehicle {
-  id: string; name: string; plate: string; body: 'van' | 'truck' | 'semi';
+  id: string; name: string; plate: string; body: 'van' | 'truck' | 'semi' | 'trailer';
   l: number; w: number; h: number; payload: number; gap: number;
   door: 'rear' | 'side'; doorW: number; doorH: number;
   fuel: number; // litros aos 100 km
   arches: {x: number; l: number; w: number; h: number} | null;
   front: Axle; rear: Axle; reference?: boolean;
   temp?: Temp; zones?: Zone[]; papers?: Paper[]; odo?: number; // odo = quilómetros no conta-quilómetros
+  trailer?: Trailer | null; train?: number; // train = peso bruto máximo do conjunto, em kg
+  tall?: number; wide?: number; long?: number; // medidas por fora, em cm, para as estradas e os portões
+  pull?: {x: number; load: number};            // calculado: força do reboque no engate, nunca se guarda
 }
+// Reboque puxado pelo camião. Com eixos ao centro, a frente dele apoia-se no engate e pesa no camião.
+export interface Trailer { plate: string; l: number; w: number; h: number; payload: number; doorW: number; doorH: number; front: Axle; rear: Axle; centre: boolean; hitch: number; temp?: Temp }
+// Matéria perigosa: qty é a quantidade por volume, em kg ou litros, como manda o 1.1.3.6 do ADR.
+export interface Adr { un: string; name: string; label: string; sub: string[]; group: '' | 'I' | 'II' | 'III'; cat: 0 | 1 | 2 | 3 | 4; qty: number; lq?: boolean; tunnel?: string }
 // Documento ou revisão com prazo: por data, por quilómetros ou pelos dois.
 export interface Paper { id: string; name: string; until: string; km: number | null }
 export interface Driver { id: string; name: string; phone: string; papers: Paper[] }
@@ -28,6 +35,7 @@ export interface Goods {
   temp?: Temp; cut?: Cut | null; spot?: string; // spot = lugar no armazém
   rough?: boolean;      // medidas por confirmar
   build?: Piece[];      // palete montada: o que leva e onde
+  adr?: Adr | null;
 }
 export interface Piece { goodsId: string; x: number; y: number; z: number; axes: Axes; spin?: number }
 export interface Unit {
@@ -35,9 +43,12 @@ export interface Unit {
   l: number; w: number; h: number; weight: number; maxTop: number | null; turn: boolean; tip: boolean;
   temp?: Temp; cut?: Cut | null; round?: 0 | 2; // round = medida original que é o eixo do cilindro
   pick?: boolean;       // recolha: entra a meio da rota
+  adr?: Adr;
 }
-export interface Placed extends Unit { x: number; y: number; z: number; axes: Axes; spin?: number }
-export type Reason = 'temp' | 'size' | 'door' | 'weight' | 'space' | 'mix' | 'manual';
+export interface Placed extends Unit { x: number; y: number; z: number; axes: Axes; spin?: number; deck?: 1 } // deck 1 = vai no reboque
+export type Reason = 'temp' | 'size' | 'door' | 'weight' | 'space' | 'mix' | 'adr' | 'manual';
+// O que se procura num plano, além de caber tudo.
+export type Style = 'normal' | 'cheio' | 'facil' | 'estavel';
 export interface Left { key: string; goodsId: string; stopId: string; reason: Reason }
 export interface Plan { placed: Placed[]; left: Left[]; signature: string; manual: boolean; tries: number; ms: number; free: number; stages?: Stage[] }
 // O que se recolhe numa paragem e onde fica. moves = só cabe mexendo em carga que ainda segue viagem.
@@ -58,15 +69,32 @@ export interface Load {
   photos: {id: string; at: string}[]; dispatched: Record<string,number>;
   zones?: Zone[] | null; tie?: Tie; picked?: Record<string,number>;
   driverId?: string; start?: string; left?: string; back?: string; realKm?: number | null; returned?: Record<string,number>;
+  style?: Style; solo?: boolean;  // solo = desta vez o reboque fica
+  lots?: LotUse[];                // que lote foi para que entrega
+  seen?: DoorCheck | null; routineId?: string; from?: string; // from = carga de onde veio depois de uma avaria
 }
+export interface LotUse { lotId: string; code: string; goodsId: string; stopId: string; qty: number }
+// Conferência da fotografia da porta com o desenho.
+export interface DoorCheck { at: string; by: string; photoId: string; wrong: string[]; note: string; corners?: [number,number][] }
 // Dados das cintas: atrito, tensão da etiqueta (STF) e capacidade (LC), em daN.
 export interface Tie { mu: number; stf: number; lc: number }
 // Pedido de entrega por planear.
 export interface Order {
   id: string; number: string; name: string; phone: string; address: string; date: string; from: string; to: string; service: number | null; note: string;
-  lines: {id: string; goodsId: string; qty: number; pick?: boolean}[]; loadId: string; source: string;
+  lines: {id: string; goodsId: string; qty: number; pick?: boolean}[]; loadId: string; source: string; urgent?: boolean;
 }
 // Entradas e saídas do armazém: só se acrescenta, nunca se apaga.
 export interface Move { id: string; at: string; goodsId: string; delta: number; after: number; why: 'saida' | 'entrada' | 'contagem' | 'devolucao' | 'acerto'; by: string; note: string; loadId?: string }
 // Paletes trocadas com um cliente: out ficaram lá, back vieram.
 export interface Swap { id: string; at: string; name: string; type: string; out: number; back: number; by: string; note: string; loadId?: string }
+// Ficha do local de entrega. gate = altura que passa, em cm; long = comprimento máximo, em cm; heavy = peso máximo, em kg.
+export interface Place { id: string; name: string; address: string; phone: string; gate: number | null; long: number | null; heavy: number | null; dock: boolean; floors: number; lift: boolean; code: string; wait: number | null; note: string }
+// Volta que se repete. days: 1 = segunda … 7 = domingo; last = até que dia já se criaram cargas.
+export interface Routine { id: string; name: string; days: number[]; every: 1 | 2; since: string; until: string; holidays: boolean; on: boolean; last: string; vehicleId: string; driverId: string; start: string; stops: Pick<Stop,'id' | 'name' | 'address' | 'phone' | 'note' | 'from' | 'to'>[]; lines: Line[] }
+// Hora marcada numa porta do cais.
+export interface Slot { id: string; doorId: string; date: string; from: string; to: string; loadId: string; what: 'carga' | 'descarga'; note: string; by: string }
+export interface Lot { id: string; goodsId: string; code: string; until: string; qty: number; got: number; at: string; note: string }
+export type Grade = 'ok' | 'light' | 'serious';
+export interface Check { id: string; at: string; by: string; vehicleId: string; loadId: string; odo: number | null; items: {id: string; name: string; grade: Grade; note: string; photoId?: string}[]; fixed?: {at: string; by: string; note: string} | null }
+export type Spent = 'fuel' | 'toll' | 'park' | 'meal' | 'repair' | 'other';
+export interface Expense { id: string; date: string; kind: Spent; vehicleId: string; loadId: string; amount: number; litres: number | null; odo: number | null; full: boolean; note: string; by: string; photoId?: string }

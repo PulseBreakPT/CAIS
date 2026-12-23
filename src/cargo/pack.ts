@@ -1,5 +1,6 @@
 // Motor de arrumação: pontos extremos, repetido com várias ordens, a guardar o melhor resultado.
-import type {Axes, Cut, Family, Left, Placed, Reason, Temp, Unit, Vehicle} from './types';
+import {clash} from './adr';
+import type {Axes, Cut, Family, Left, Placed, Reason, Style, Temp, Unit, Vehicle} from './types';
 
 const EPS = 0.01;
 export const SUPPORT = 0.75; // parte da base que tem de assentar em alguma coisa
@@ -171,16 +172,18 @@ const late = (u: Unit) => u.maxTop === 0 ? 2 : u.maxTop !== null && u.maxTop < u
 
 // Famílias que não podem ir no mesmo veículo.
 export const APART: [Family, Family][] = [['alimentos','quimicos']];
+const quarrel = (a: Unit, b: Unit): 'mix' | 'adr' | null => APART.some(([f,g]) => a.family === f && b.family === g || a.family === g && b.family === f) ? 'mix' : clash(a,b) ? 'adr' : null;
+// Fica quem já está carregado; depois, quem ocupa mais. O resto só entra se se der com todos os que ficaram.
 function separate(units: Unit[], fixed: Placed[]) {
-  const out: Unit[] = [];
-  for (const pair of APART) {
-    const [a,b] = pair.map(f => units.filter(u => u.family === f)), [fa,fb] = pair.map(f => fixed.some(u => u.family === f));
-    if (!(a.length || fa) || !(b.length || fb)) continue;
-    // Fica quem já está carregado; senão, quem ocupa mais.
-    const size = (list: Unit[]) => list.reduce((sum,u) => sum + volume(u),0);
-    out.push(...(fa && !fb ? b : fb && !fa ? a : size(a) >= size(b) ? b : a));
+  const out = new Map<Unit,Reason>(), groups = new Map<string,Unit[]>(), name = (u: Unit) => u.family + '|' + (u.adr ? [u.adr.un,u.adr.label,u.adr.sub.join(),u.adr.lq ? 1 : 0].join('/') : '');
+  if (![...units,...fixed].some(u => u.adr || u.family === 'quimicos')) return out;
+  for (const u of units) { const list = groups.get(name(u)); if (list) list.push(u); else groups.set(name(u),[u]); }
+  const size = (list: Unit[]) => list.reduce((sum,u) => sum + volume(u),0), kept: Unit[] = [...new Map(fixed.map(u => [name(u),u as Unit])).values()];
+  for (const list of [...groups.values()].sort((a,b) => size(b) - size(a))) {
+    const why = kept.map(k => quarrel(k,list[0])).find(Boolean);
+    if (why) list.forEach(u => out.set(u,why)); else kept.push(list[0]);
   }
-  return new Set(out);
+  return out;
 }
 // Centro de um tubo de raio r pousado nos tubos a e b: corte de duas circunferências, o ponto de cima.
 function valley(a: Work, b: Work, r: number) {
@@ -270,11 +273,19 @@ const round = (n: number) => Math.round(n * 100) / 100;
 // Sorteio repetível: a mesma carga dá sempre a mesma arrumação.
 function dice(seed: number) { return () => { seed = seed * 1664525 + 1013904223 >>> 0; return seed / 2 ** 32; }; }
 
-export interface PackInput { vehicle: Vehicle; units: Unit[]; fixed?: Placed[]; respect?: boolean; budget?: number; tries?: number }
+export interface PackInput { vehicle: Vehicle; units: Unit[]; fixed?: Placed[]; respect?: boolean; budget?: number; tries?: number; style?: Style }
 export interface PackResult { placed: Placed[]; left: Left[]; tries: number; ms: number }
-export function pack({vehicle:v, units:asked, fixed = [], respect = true, budget = 2500, tries}: PackInput): PackResult {
+// Peso de cada qualidade: comprimento gasto, altura do peso, desvio para os lados, altura a que se trabalha e entregas espalhadas.
+const TASTE: Record<Style,{end: number; high: number; tilt: number; reach: number; spread: number}> = {
+  normal:{end:1e3,high:600,tilt:400,reach:0,spread:0}, cheio:{end:6e3,high:200,tilt:150,reach:0,spread:0}, facil:{end:300,high:200,tilt:300,reach:2500,spread:2500}, estavel:{end:200,high:4e3,tilt:3e3,reach:600,spread:0}
+};
+export const HANDY = 150; // acima desta altura já se trabalha com os braços no ar
+// Comprimento que cada entrega ocupa a mais do que precisava.
+export function spreadOf(all: Box[], length: number) { const by = new Map<number,[number,number,number]>(); for (const b of all) { const r = by.get(b.stop ?? 0) ?? [Infinity,0,0]; by.set(b.stop ?? 0,[Math.min(r[0],b.x),Math.max(r[1],b.x + b.l),r[2]]); } return [...by.values()].reduce((s,[a,b]) => s + b - a,0) / length; }
+export const reachOf = (all: Box[]) => all.length ? all.filter(b => b.z + b.h > HANDY && b.z > 1).length / all.length : 0;
+export function pack({vehicle:v, units:asked, fixed = [], respect = true, budget = 2500, tries, style = 'normal'}: PackInput): PackResult {
   const apart = separate(asked,fixed), units = asked.filter(u => !apart.has(u));
-  const start = performance.now(), total = units.reduce((sum,u) => sum + volume(u),0) || 1, stuck = fixed.map(b => grow(b,v.gap));
+  const taste = TASTE[style], start = performance.now(), total = units.reduce((sum,u) => sum + volume(u),0) || 1, stuck = fixed.map(b => grow(b,v.gap));
   const plans: [Order, Score][] = SCORES.flatMap(score => ORDERS.map(order => [order,score] as [Order,Score]));
   const known = plans.length, limit = tries ?? Math.min(400,Math.max(known,Math.round(20000 / Math.max(1,units.length)))), squeak = new Map<string,number>();
   const random = dice(units.length + 7);
@@ -296,14 +307,14 @@ export function pack({vehicle:v, units:asked, fixed = [], respect = true, budget
     const end = all.reduce((max,b) => Math.max(max,b.x + b.l),0), high = all.reduce((sum,b) => sum + b.weight * b.z,0) / weight, axles = axleLoad(all,v);
     const over = Math.max(0,axles.front.pct - 100) + Math.max(0,axles.rear.pct - 100);
     // Primeiro, que caiba tudo; depois, eixos dentro do limite; por fim, carga curta, pesados em baixo e lados iguais.
-    const value = lost / total * 1e6 + over * 200 + end / v.l * 1e3 + high / v.h * 600 + Math.abs(tilt(all,v.w)) / weight / v.w * 400;
+    const value = lost / total * 1e6 + over * 200 + end / v.l * taste.end + high / v.h * taste.high + Math.abs(tilt(all,v.w)) / weight / v.w * taste.tilt + (taste.reach && reachOf(all) * taste.reach) + (taste.spread && spreadOf(all,v.l) * taste.spread);
     if (value < bestValue) { best = result; bestValue = value; }
     // Se já cabe tudo, bastam mais algumas voltas para afinar o equilíbrio.
     if (performance.now() - start > budget || !best!.left.length && count >= known + 24) break;
   }
   if (!fixed.length) level(best!.placed,v,respect);
   const placed = best!.placed.map(b => ({...b.unit!,axes:b.axes!,...(b.spin === undefined ? {} : {spin:b.spin}),x:round(b.x + v.gap / 2),y:round(b.y + v.gap / 2),z:round(b.z),l:round(b.l - v.gap),w:round(b.w - v.gap),h:b.h}));
-  return {placed:[...fixed,...placed],left:[...best!.left,...[...apart].map(unit => ({unit,reason:'mix' as const}))].map(({unit:u,reason}) => ({key:u.key,goodsId:u.goodsId,stopId:u.stopId,reason})),tries:count,ms:Math.round(performance.now() - start)};
+  return {placed:[...fixed,...placed],left:[...best!.left,...[...apart].map(([unit,reason]) => ({unit,reason}))].map(({unit:u,reason}) => ({key:u.key,goodsId:u.goodsId,stopId:u.stopId,reason})),tries:count,ms:Math.round(performance.now() - start)};
 }
 
 // Pares em que carga de uma entrega posterior tapa a de uma anterior.
@@ -351,7 +362,7 @@ export function drop<T extends Box>(box: T, x: number, y: number, placed: Box[],
 
 // Peso em cada eixo: a carga reparte-se como numa viga apoiada nos dois eixos, mais a tara de cada um.
 export function axleLoad(placed: Box[], v: Vehicle) {
-  const weight = placed.reduce((sum,b) => sum + b.weight,0), cx = weight ? placed.reduce((sum,b) => sum + b.weight * (b.x + b.l / 2),0) / weight : 0;
+  const pull = v.pull?.load ?? 0, weight = placed.reduce((sum,b) => sum + b.weight,0) + pull, cx = weight ? (placed.reduce((sum,b) => sum + b.weight * (b.x + b.l / 2),0) + pull * (v.pull?.x ?? 0)) / weight : 0;
   const rear = weight ? weight * (cx - v.front.x) / (v.rear.x - v.front.x || 1) : 0;
   const side = (load: number, axle: Vehicle['front']) => ({load,total:load + axle.tare,max:axle.max,pct:axle.max ? (load + axle.tare) / axle.max * 100 : 0});
   return {front:side(weight - rear,v.front),rear:side(rear,v.rear)};
