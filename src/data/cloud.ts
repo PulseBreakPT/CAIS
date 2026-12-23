@@ -21,9 +21,9 @@ export async function api<T>(path: string, body?: unknown, method = body === und
 }
 // Versão conhecida de cada registo e o que falta enviar.
 const META = 'cais-carga.sync', dirty = new Set<string>(), versions = new Map<string,number>();
-let account = '', known: Me | null = null, shots: [string,string][] = []; // shots = fotografias por enviar
-const keep = () => { try { localStorage.setItem(META,JSON.stringify({since,account,known,shots,dirty:[...dirty],versions:[...versions]})); } catch { /* sem armazenamento */ } };
-function recall() { try { const m = JSON.parse(localStorage.getItem(META) ?? 'null'); if (m) { since = m.since; account = m.account; known = m.known ?? null; shots = m.shots ?? []; m.dirty.forEach((x: string) => dirty.add(x)); m.versions.forEach(([k,n]: [string,number]) => versions.set(k,n)); } } catch { /* começa de novo */ } }
+let seenAs = '', account = '', known: Me | null = null, shots: [string,string][] = []; // shots = fotografias por enviar
+const keep = () => { try { localStorage.setItem(META,JSON.stringify({since,as:seenAs,account,known,shots,dirty:[...dirty],versions:[...versions]})); } catch { /* sem armazenamento */ } };
+function recall() { try { const m = JSON.parse(localStorage.getItem(META) ?? 'null'); if (m) { since = m.since; seenAs = m.as ?? ''; account = m.account; known = m.known ?? null; shots = m.shots ?? []; m.dirty.forEach((x: string) => dirty.add(x)); m.versions.forEach(([k,n]: [string,number]) => versions.set(k,n)); } } catch { /* começa de novo */ } }
 interface Change { kind: Kind; id: string; data: unknown; version: number }
 onChange((kind,id) => { if (cloud.mode !== 'in' && !account) return; dirty.add(kind + ':' + id); set({pending:dirty.size}); keep(); clearTimeout(timer); timer = window.setTimeout(sync,700); });
 async function sendShots() {
@@ -36,7 +36,7 @@ export async function sync() {
     const sent = [...dirty].slice(0,200), d = getData();
     const changes = sent.map(key => { const at = key.indexOf(':'), kind = key.slice(0,at) as Kind, id = key.slice(at + 1); return {kind,id,base:versions.get(key) ?? 0,data:(d[kind] as {id: string}[]).find(x => x.id === id) ?? null}; });
     const before = new Map(changes.map(c => [c.kind + ':' + c.id,c.data]));
-    const answer = await api<{rows: Change[]; now: number}>('/sync',{since,changes});
+    const answer = await api<{rows: Change[]; now: number; as?: string; full?: boolean; me?: Me}>('/sync',{since,changes,...(seenAs ? {as:seenAs} : {})});
     for (const row of answer.rows) {
       const key = row.kind + ':' + row.id, mine = (getData()[row.kind] as {id: string}[]).find(x => x.id === row.id) ?? null;
       versions.set(key,row.version);
@@ -45,6 +45,10 @@ export async function sync() {
       dirty.delete(key);
       if (row.data) { if (JSON.stringify(mine) !== JSON.stringify(row.data)) save(row.kind,row.data as never,true); } else if (mine) remove(row.kind,row.id,true);
     }
+    // Vista parcial: o que não veio deixou de ser desta pessoa.
+    if (answer.full) { const has = new Set(answer.rows.map(r => r.kind + ':' + r.id)); for (const kind of KINDS) if (kind !== 'settings') for (const x of [...getData()[kind]]) { const key = kind + ':' + x.id; if (!has.has(key) && !dirty.has(key)) { versions.delete(key); remove(kind,x.id,true); } } }
+    seenAs = answer.as ?? seenAs;
+    if (answer.me && cloud.me && (answer.me.role !== cloud.me.role || answer.me.driverId !== cloud.me.driverId)) { known = answer.me; set({me:answer.me}); }
     since = answer.now; keep(); set({pending:dirty.size,error:'',ready:true});
     await sendShots();
     if (dirty.size) { clearTimeout(timer); timer = window.setTimeout(sync,400); }
@@ -52,7 +56,7 @@ export async function sync() {
   finally { running = false; }
 }
 async function enter(me: Me, upload: boolean) {
-  if (account && account !== me.org) { since = 0; versions.clear(); dirty.clear(); shots = []; }
+  if (account && account !== me.org) { since = 0; seenAs = ''; versions.clear(); dirty.clear(); shots = []; }
   const first = account !== me.org;
   account = me.org; known = me; setPerson(me.name); set({mode:'in',me,error:''});
   if (first) {
@@ -75,7 +79,7 @@ export const signup = async (body: {company: string; name: string; email: string
 export const login = async (body: {email: string; password: string}) => enter(await api<Me>('/login',body),false);
 export const join = async (body: {code: string; name: string; email: string; password: string}) => enter(await api<Me>('/join',body),false);
 // Se a sessão acabou sozinha, guarda-se o que falta enviar até a mesma empresa voltar a entrar.
-function leave(expired = false) { if (expired) return set({mode:'guest',me:null}); setPerson(''); known = null; shots = []; account = ''; since = 0; versions.clear(); dirty.clear(); try { localStorage.removeItem(META); } catch { /* nada a limpar */ } set({mode:'guest',me:null,pending:0}); }
+function leave(expired = false) { if (expired) return set({mode:'guest',me:null}); setPerson(''); known = null; shots = []; account = ''; seenAs = ''; since = 0; versions.clear(); dirty.clear(); try { localStorage.removeItem(META); } catch { /* nada a limpar */ } set({mode:'guest',me:null,pending:0}); }
 export async function logout() { await sync(); if (dirty.size || shots.length) throw new Error('Há alterações por enviar. Ligue-se à rede antes de sair.'); await api('/logout',{}); leave(); }
 export async function sendPhoto(loadId: string, id: string, url: string) { await putPhoto(id,url); if (cloud.mode === 'in' || account) { shots.push([loadId,id]); keep(); sendShots().catch(() => { /* segue quando houver rede */ }); } }
 export const fetchPhoto = async (id: string) => cloud.mode === 'in' ? (await api<{url: string}>('/photos/' + id)).url : null;

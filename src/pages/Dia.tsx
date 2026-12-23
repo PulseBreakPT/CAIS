@@ -1,8 +1,14 @@
 // O dia inteiro: junta as entregas por fazer, escolhe veículos, ordem e horas, e cria as cargas.
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {ask} from '../cargo/client';
 import {ENOUGH, learn, toTime} from '../cargo/clock';
 import type {DayPlan, DayTrip} from '../cargo/day';
+import {adrOf} from '../cargo/adr';
+import {goodsMap} from '../cargo/plan';
+import {measured} from '../cargo/spend';
+import {roadsFor, roadState, type RoadState} from '../data/roads';
+import {Routines} from './Fixas';
+import {Places} from './Locais';
 import {readSpot, type Spot} from '../cargo/route';
 import type {Order} from '../cargo/types';
 import {lateOn} from '../data/due';
@@ -43,21 +49,24 @@ function RouteMap({trips, orders, depot}: {trips: DayTrip[]; orders: Map<string,
     {trips.flatMap((t,i) => t.stops.map((s,n) => { const p = at(s.orderId); if (!p) return null; const [x,y] = xy(p); return <g key={s.orderId} transform={`translate(${x} ${y})`}><title>{`${orders.get(s.orderId)!.name}, ${toTime(s.eta)}`}</title><circle r="12" fill={stopColor(i)} stroke="var(--paper)" strokeWidth="2"/><text textAnchor="middle" dy="5" className="map-n">{n + 1}</text></g>; }))}
   </svg>;
 }
-export function Dia() {
-  const {orders,vehicles,goods,loads,drivers,settings} = useData(d => d), s = settings[0], [date,setDate] = useState(today()), [skip,setSkip] = useState<string[]>([]), [off,setOff] = useState<Record<string,boolean>>({}), [trips,setTrips] = useState(2), [start,setStart] = useState(s.dayStart), [end,setEnd] = useState(s.dayEnd), [busy,setBusy] = useState(false), [plan,setPlan] = useState<{key: string; day: DayPlan} | null>(null), [who,setWho] = useState<Record<number,string>>({});
+function Plan() {
+  const {orders,vehicles,goods,loads,drivers,settings,places,expenses} = useData(d => d), s = settings[0], [date,setDate] = useState(today()), [skip,setSkip] = useState<string[]>([]), [off,setOff] = useState<Record<string,boolean>>({}), [trips,setTrips] = useState(2), [start,setStart] = useState(s.dayStart), [end,setEnd] = useState(s.dayEnd), [busy,setBusy] = useState(false), [plan,setPlan] = useState<{key: string; day: DayPlan} | null>(null), [who,setWho] = useState<Record<number,string>>({}), [net,setNet] = useState<RoadState | null>(null);
+  useEffect(() => { roadState().then(setNet); },[]);
   const map = useMemo(() => new Map(orders.map(o => [o.id,o])),[orders]), depot = s.lat !== null && s.lon !== null ? {lat:s.lat,lon:s.lon} : null, pace = useMemo(() => learn(loads),[loads]);
   const mine = orders.filter(o => o.date === date || o.date < date && date === today() && orderState(o,loads) === 'open').sort((a,b) => a.number.localeCompare(b.number)), open = mine.filter(o => orderState(o,loads) === 'open'), asked = open.filter(o => !skip.includes(o.id));
   const taken = (id: string) => loads.some(l => l.vehicleId === id && l.date === date && l.state !== 'done'), late = (id: string) => { const v = vehicles.find(x => x.id === id)!; return lateOn(v.papers,date,v.odo); };
   const isOn = (id: string) => off[id] === undefined ? !late(id).length && !taken(id) : !off[id], fleet = vehicles.filter(v => isOn(v.id));
   // Se alguma coisa mudar depois do cálculo, o plano deixa de valer.
-  const key = JSON.stringify([asked,fleet.map(v => v.id),trips,start,end,date]), day = plan?.key === key ? plan.day : null, unit = (id: string) => vehicles.find(v => v.id === id)!;
+  const key = JSON.stringify([asked,fleet.map(v => v.id),trips,start,end,date,places]), day = plan?.key === key ? plan.day : null, unit = (id: string) => vehicles.find(v => v.id === id)!;
   const able = drivers.filter(d => !lateOn(d.papers,date).length);
   const run = () => {
     if (!asked.length) return toast('Não há entregas para planear neste dia.');
     if (!fleet.length) return toast('Escolha pelo menos um veículo.');
     if (end <= start) return toast('A hora de fim tem de ser depois da de início.');
     setBusy(true); setWho({});
-    ask({type:'day',input:{orders:asked,vehicles:fleet,goods,depot,start,end,pace,fuelPrice:s.fuelPrice,kmCost:s.kmCost,hour:s.hour,trips}}).then(d => { setPlan({key,day:d}); const turn = new Map<string,string>(); setWho(Object.fromEntries(d.trips.map((t,i) => { if (!turn.has(t.vehicleId)) turn.set(t.vehicleId,able[turn.size]?.id ?? ''); return [i,turn.get(t.vehicleId)!]; }))); }).catch(e => toast((e as Error).message)).finally(() => setBusy(false));
+    const map_ = goodsMap(goods), spots = [depot,...asked.map(o => readSpot(o.address))];
+    // Sem resposta do serviço de estradas, planeia-se na mesma com a estimativa.
+    roadsFor(spots,fleet.map(v => ({v,hazmat:Boolean(adrOf({lines:asked.flatMap(o => o.lines)},map_)?.full)}))).catch(e => { toast(`Sem distâncias por estrada: ${(e as Error).message}`); return undefined; }).then(roads => ask({type:'day',input:{orders:asked,vehicles:fleet.map(v => measured(v,expenses)),goods,depot,start,end,pace,fuelPrice:s.fuelPrice,kmCost:s.kmCost,hour:s.hour,trips,places,roads}})).then(d => { setPlan({key,day:d}); const turn = new Map<string,string>(); setWho(Object.fromEntries(d.trips.map((t,i) => { if (!turn.has(t.vehicleId)) turn.set(t.vehicleId,able[turn.size]?.id ?? ''); return [i,turn.get(t.vehicleId)!]; }))); }).catch(e => toast((e as Error).message)).finally(() => setBusy(false));
   };
   const make = () => {
     day!.trips.forEach((t,i) => {
@@ -70,8 +79,7 @@ export function Dia() {
     toast(`${plural(day!.trips.length,'carga criada','cargas criadas')}.`); setPlan(null); go('cargas');
   };
   const edit = (o: Order) => pop(`Entrega ${o.number}`,<OrderForm order={o} isNew={false}/>,'record-dialog'), add = () => pop('Nova entrega',<OrderForm isNew order={newOrder({date})}/>,'record-dialog'), step = (n: number) => { const d = new Date(Date.parse(date + 'T12:00:00Z') + n * 864e5); setDate(d.toISOString().slice(0,10)); };
-  return <main id="main" data-page="dia"><Heading title="Planear o dia" scene="entregas" note="Junte as entregas e receba as voltas prontas: veículo, ordem e horas." actions={<Btn look="primary" icon="Plus" onClick={add} data-testid="new-order">Nova entrega</Btn>}
-      rail={<div className="day-rail"><IconBtn icon="ChevronLeft" label="Dia anterior" onClick={() => step(-1)}/><strong>{date === today() ? 'Hoje, ' : ''}{dateLabel(date)}</strong><IconBtn icon="ChevronRight" label="Dia seguinte" onClick={() => step(1)}/><label className="day-pick"><Icon name="CalendarDays" size={18}/><span className="sr-only">Escolher o dia</span><input type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)}/></label></div>}/>
+  return <><div className="lookup day-bar"><div className="day-rail is-plain"><IconBtn icon="ChevronLeft" label="Dia anterior" onClick={() => step(-1)}/><strong>{date === today() ? 'Hoje, ' : ''}{dateLabel(date)}</strong><IconBtn icon="ChevronRight" label="Dia seguinte" onClick={() => step(1)}/><label className="day-pick"><Icon name="CalendarDays" size={18}/><span className="sr-only">Escolher o dia</span><input type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)}/></label></div><Btn look="primary" icon="Plus" onClick={add} data-testid="new-order">Nova entrega</Btn></div>
     <div className="day-grid">
       <section className="page-section"><div className="section-heading"><h2>Entregas</h2><span className="muted">{open.length ? `${n0(asked.length)} de ${n0(open.length)} por planear` : 'Nada por planear'}</span></div>
         {mine.length ? <ul className="order-list">{mine.map(o => { const st = orderState(o,loads), n = o.lines.reduce((a,l) => a + l.qty,0), picks = o.lines.some(l => l.pick), rough = o.lines.some(l => goods.find(g => g.id === l.goodsId)?.rough); return <li key={o.id} data-state={st}>
@@ -91,10 +99,16 @@ export function Dia() {
     {day && <section className="day-result" data-testid="day-result"><div className="section-heading"><h2>{day.trips.length ? `${plural(day.trips.length,'volta','voltas')}, ${n0(day.km)} km, cerca de ${euro(day.cost)}` : 'Nenhuma volta possível'}</h2>{day.trips.length > 0 && <Btn look="primary" icon="Check" onClick={make} data-testid="make-loads">Criar {plural(day.trips.length,'carga','cargas')}</Btn>}</div>
       {day.out.length > 0 && <ul className="notice-list">{day.out.map(o => <li key={o.orderId} data-tone="red"><Icon name="TriangleAlert"/><span><strong>{map.get(o.orderId)?.name} fica de fora</strong><small>{o.reason}.</small></span></li>)}</ul>}
       {day.guessed.length > 0 && <ul className="notice-list"><li data-tone="amber"><Icon name="TriangleAlert"/><span><strong>{plural(day.guessed.length,'entrega sem coordenadas','entregas sem coordenadas')}</strong><small>Contaram-se 12 km para cada uma. As horas são menos certas.</small></span></li></ul>}
+      {day.trips.length > 0 && <p className="state-caption" data-tone={day.road === 'none' ? undefined : 'green'}>{day.road === 'none' ? 'Distâncias estimadas a partir da linha reta: não contam com pontes baixas nem limites de peso.' : `${day.road === 'all' ? 'Distâncias e tempos por estrada.' : 'Parte das distâncias é por estrada, o resto é estimado.'} ${net?.limits ? 'Contam com a altura e o peso de cada veículo.' : 'O serviço usado não garante pontes baixas nem limites de peso.'}`}</p>}
       {day.trips.length > 0 && <div className="page-section map-card"><RouteMap trips={day.trips} orders={map} depot={depot}/></div>}
       <div className="trip-grid">{day.trips.map((t,i) => <article key={i} className="page-section trip"><header><i style={{background:stopColor(i)}}/><span><strong>{unit(t.vehicleId).name}</strong><small>{toTime(t.start)} às {toTime(t.back)} · {n0(t.km)} km · {euro(t.cost)}</small></span></header>
         <Select label="Motorista" value={who[i] ?? ''} onChange={e => setWho(x => ({...x,[i]:e.target.value}))} options={[['','Por escolher'],...able.map(d => [d.id,d.name] as const)]}/>
         <ol className="eta-list">{t.stops.map((x,n) => { const o = map.get(x.orderId)!; return <li key={x.orderId}><time>{toTime(x.eta)}</time><b style={{background:stopColor(i)}}>{n + 1}</b><span><strong>{o.name}</strong><small>{plural(o.lines.reduce((a,l) => a + l.qty,0),'volume','volumes')}, {n0(x.leave - x.eta)} min no local{x.wait > 5 && `, espera ${n0(x.wait)} min`}</small></span></li>; })}</ol>
-        <p className="muted">{n0(t.volumePct)}% do espaço, {kg(t.weight)}{t.pause > 0 && `, com ${n0(t.pause)} min de pausa obrigatória`}</p></article>)}</div></section>}
-  </main>;
+        <p className="muted">{n0(t.volumePct)}% do espaço, {kg(t.weight)}{t.pause > 0 && `, com ${n0(t.pause)} min de pausa obrigatória`}{t.adr ? `. ADR: ${n0(t.adr)} pontos` : ''}</p></article>)}</div></section>}</>;
+}
+const TABS = [['plano','Planear'],['fixas','Voltas fixas'],['locais','Locais de entrega']] as const, NOTES = {plano:'Junte as entregas e receba as voltas prontas: veículo, ordem e horas.',fixas:'O que se repete todas as semanas cria-se sozinho.',locais:'O que cada sítio exige, para o plano e o motorista contarem com isso.'};
+export function Dia({tab}: {tab: string}) {
+  const now = TABS.find(t => t[0] === tab)?.[0] ?? 'plano';
+  return <main id="main" data-page="dia"><Heading title="Planear o dia" scene="entregas" note={NOTES[now]} rail={<div className="flow-tabs" role="group" aria-label="Partes do planeamento">{TABS.map(([k,t]) => <button type="button" key={k} aria-pressed={now === k} onClick={() => go(k === 'plano' ? 'dia' : 'dia-' + k)}>{t}</button>)}</div>}/>
+    {now === 'plano' ? <Plan/> : now === 'fixas' ? <Routines/> : <Places/>}</main>;
 }

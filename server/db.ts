@@ -12,7 +12,14 @@ const SCHEMA = [
   `create sequence if not exists record_seq`,
   `create table if not exists records(org_id text not null references orgs(id) on delete cascade, kind text not null, id text not null, data jsonb, version integer not null, seq bigint not null, primary key(org_id,kind,id))`,
   `create index if not exists records_seq on records(org_id,seq)`,
-  `create table if not exists photos(org_id text not null references orgs(id) on delete cascade, id text not null, load_id text not null, url text not null, created_at timestamptz not null default now(), primary key(org_id,id))`
+  `create table if not exists photos(org_id text not null references orgs(id) on delete cascade, id text not null, load_id text not null, url text not null, created_at timestamptz not null default now(), primary key(org_id,id))`,
+  `alter table users add column if not exists driver_id text`,
+  `alter table invites add column if not exists role text not null default 'member'`,
+  `alter table invites add column if not exists driver_id text`,
+  `create table if not exists roads(key text primary key, km double precision, min double precision, at timestamptz not null default now())`,
+  `create table if not exists links(org_id text primary key references orgs(id) on delete cascade, url text not null, secret text not null, error text not null default '', last_at timestamptz)`,
+  `create table if not exists outbox(org_id text not null references orgs(id) on delete cascade, id text not null, payload jsonb not null, state text not null default 'wait', tries integer not null default 0, reason text not null default '', at timestamptz not null default now(), next_at timestamptz not null default now(), primary key(org_id,id))`,
+  `create index if not exists outbox_wait on outbox(next_at) where state='wait'`
 ];
 // Ligação cifrada e verificada, salvo em redes internas (nome sem domínio) ou quando se pede o contrário.
 const secure = (url: string) => {

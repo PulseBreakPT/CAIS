@@ -1,5 +1,5 @@
 // Exemplos para começar. As medidas dos veículos são de referência: cada pessoa confirma as do seu.
-import type {Driver, Goods, Load, Order, Vehicle} from '../cargo/types';
+import type {Driver, Goods, Load, Order, Place, Vehicle} from '../cargo/types';
 
 export const COLORS = ['#d9a066','#338ced','#e76624','#00a888','#e24d8b','#9887ef','#0aac23','#d28e05','#eb6263','#8a939c'];
 type Template = Omit<Goods,'id' | 'stock' | 'min' | 'code'>;
@@ -28,6 +28,7 @@ export const vehicleSeed = (): Vehicle[] => [
   v('v5','Camião de 7,5 t','truck',610,245,240,2900,17,[-80,2700,3500],[370,1900,5200]),
   v('v6','Camião de 12 t','truck',720,245,250,5600,21,[-90,3600,4800],[440,2800,8500]),
   v('v7','Camião de lona de 19 t','truck',900,248,265,9800,25,[-90,5200,7500],[500,4000,11500],{door:'side'}),
+  v('v9','Camião de 18 t com reboque','truck',740,248,255,9000,29,[-90,5000,7500],[480,3600,11500],{train:40000,trailer:{plate:'',l:780,w:248,h:255,payload:13500,doorW:0,doorH:0,front:{x:120,tare:2100,max:9000},rear:{x:640,tare:2100,max:9000},centre:false,hitch:1000}}),
   v('v8','Semirreboque','semi',1360,248,270,24000,31,[165,1500,16500],[935,5500,24000])
 ];
 export function goodsSeed(): Goods[] {
@@ -47,13 +48,17 @@ function orderSeed(date: string): Order[] {
   return [o(1,'Mercearia da praça','38.7369, -9.1427',[['g4',6],['g8',10]],'09:00','11:00'), o(2,'Oficina do norte','38.8301, -9.1685',[['g3',5],['g14',12]]), o(3,'Casa dos móveis','38.7530, -9.2330',[['g16',1],['g10',1]],'14:00','17:00'),
     o(4,'Hotel do rio','38.7071, -9.1360',[['g12',4],['g5',12],['g13',1,true]],'10:00','13:00'), o(5,'Armazém do sul','38.6400, -9.1500',[['g1',4]]), o(6,'Loja das loiças','38.7810, -9.0960',[['g6',8],['g5',10]]), o(7,'Escola da vila','38.8900, -9.0400',[['g4',8],['g3',4]],'08:30','12:00')];
 }
-export function seed(today: string): {vehicles: Vehicle[]; goods: Goods[]; loads: Load[]; orders: Order[]; drivers: Driver[]} {
+const placeSeed = (): Place[] => [
+  {id:'p1',name:'Hotel do rio',address:'38.7071, -9.1360',phone:'',gate:260,long:null,heavy:null,dock:false,floors:0,lift:false,code:'2580#',wait:10,note:'Entrar pela rua de trás'},
+  {id:'p2',name:'Armazém do sul',address:'38.6400, -9.1500',phone:'',gate:null,long:null,heavy:null,dock:true,floors:0,lift:false,code:'',wait:20,note:''}
+];
+export function seed(today: string): {vehicles: Vehicle[]; goods: Goods[]; loads: Load[]; orders: Order[]; drivers: Driver[]; places: Place[]} {
   const day = (n: number) => new Date(Date.parse(today + 'T12:00:00Z') + n * 864e5).toISOString().slice(0,10);
-  const load = (n: number, name: string, vehicleId: string, date: string, stops: string[], lines: [string,number,number][], more: Partial<Load> = {}): Load => ({
+  const load = (n: number, name: string, vehicleId: string, date: string, stops: string[], lines: [string,number,number][], more: Partial<Load> = {}, at: string[] = []): Load => ({
     id:'c' + n,number:'C' + String(n).padStart(3,'0'),name,vehicleId,date,driver:'',state:'prep',respect:true,aside:[],loaded:[],plan:null,km:0,before:0,photos:[],dispatched:{},
-    stops:stops.map((s,i) => ({id:`c${n}s${i + 1}`,name:s,address:''})),lines:lines.map(([goodsId,qty,s],i) => ({id:`c${n}n${i + 1}`,goodsId,qty,stopId:`c${n}s${s}`})),...more});
-  return {vehicles:vehicleSeed(),goods:goodsSeed(),drivers:[],orders:orderSeed(day(0)),loads:[
-    load(1,'Volta da manhã','v3',day(0),['Loja do centro','Armazém norte','Restaurante'],[['g3',8,1],['g4',10,1],['g11',1,2],['g4',14,2],['g3',6,3],['g5',18,3],['g6',4,3]],{km:86}),
+    stops:stops.map((s,i) => ({id:`c${n}s${i + 1}`,name:s,address:at[i] ?? ''})),lines:lines.map(([goodsId,qty,s],i) => ({id:`c${n}n${i + 1}`,goodsId,qty,stopId:`c${n}s${s}`})),...more});
+  return {vehicles:vehicleSeed(),goods:goodsSeed(),drivers:[],places:placeSeed(),orders:orderSeed(day(0)),loads:[
+    load(1,'Volta da manhã','v3',day(0),['Loja do centro','Armazém norte','Restaurante'],[['g3',8,1],['g4',10,1],['g11',1,2],['g4',14,2],['g3',6,3],['g5',18,3],['g6',4,3]],{km:86,start:'09:00'},['38.7369, -9.1427','38.8301, -9.1685','38.7071, -9.1360']),
     load(2,'Paletes para o norte','v6',day(1),['Plataforma','Cliente final'],[['g1',6,1],['g2',4,2],['g4',20,2]],{km:320}),
     load(3,'Mudança T2','v5',day(2),['Casa nova'],[['g9',1,1],['g10',2,1],['g12',2,1],['g11',1,1],['g13',1,1],['g4',24,1],['g5',16,1]],{km:42})
   ]};

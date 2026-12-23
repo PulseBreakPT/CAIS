@@ -53,7 +53,7 @@ export interface Left { key: string; goodsId: string; stopId: string; reason: Re
 export interface Plan { placed: Placed[]; left: Left[]; signature: string; manual: boolean; tries: number; ms: number; free: number; stages?: Stage[] }
 // O que se recolhe numa paragem e onde fica. moves = só cabe mexendo em carga que ainda segue viagem.
 export interface Stage { stopId: string; placed: Placed[]; left: Left[]; moves: boolean }
-export interface Proof { at: string; by: string; signature: string; photos: string[]; note: string; issues: {lineId: string; qty: number; why: 'falta' | 'danificado' | 'recusado'}[] }
+export interface Proof { at: string; by: string; signature: string; strokes?: string; photos: string[]; note: string; issues: {lineId: string; qty: number; why: 'falta' | 'danificado' | 'recusado'}[] }
 export interface Stop {
   id: string; name: string; address: string; phone?: string; note?: string; orderId?: string;
   from?: string; to?: string; eta?: string; drive?: number; service?: number; // janela do cliente e horas previstas, em minutos

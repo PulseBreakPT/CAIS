@@ -138,9 +138,10 @@ export async function getPhoto(id: string): Promise<string | null> {
   if (memory.has(id)) return memory.get(id)!;
   try { const d = await db(); return await new Promise(done => { const r = d.transaction('photos').objectStore('photos').get(id); r.onsuccess = () => done(r.result ?? null); r.onerror = () => done(null); }); } catch { return null; }
 }
-export async function shrinkPhoto(file: Blob, side = 1280): Promise<string> {
+export async function tinyPhoto(url: string, limit = 95_000) { const blob = await (await fetch(url)).blob(); let out = url; for (const [side,q] of [[1000,.6],[800,.5],[600,.4],[420,.35]]) { out = await shrinkPhoto(blob,side,q); if (out.length < limit) break; } return out; }
+export async function shrinkPhoto(file: Blob, side = 1280, quality = .78): Promise<string> {
   const image = await createImageBitmap(file,{imageOrientation:'from-image'}), k = Math.min(1,side / Math.max(image.width,image.height)), canvas = document.createElement('canvas');
   canvas.width = Math.round(image.width * k); canvas.height = Math.round(image.height * k);
   canvas.getContext('2d')!.drawImage(image,0,0,canvas.width,canvas.height);
-  return canvas.toDataURL('image/jpeg',.78);
+  return canvas.toDataURL('image/jpeg',quality);
 }

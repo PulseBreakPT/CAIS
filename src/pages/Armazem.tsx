@@ -5,11 +5,13 @@ import {findGoods, getData, matches, patchLoad, person, namePerson, save, shift,
 import {go} from '../data/router';
 import {close, confirm, Form, pop, toast} from '../ui/dialogs';
 import {Badge, Btn, dateLabel, Empty, Field, Heading, IconBtn, n0, plural, Search, Segments, Select, Stepper} from '../ui/kit';
+import {DoorPlan} from './Portas';
+import {Lots, usePickLots} from './Lotes';
 import {readCode} from './scan';
 import {isOpen, stepsOf, usePending} from './shared';
 
-type Tab = 'recolha' | 'contagem' | 'movimentos' | 'paletes';
-const TABS: [Tab,string][] = [['recolha','Lista de recolha'],['contagem','Contagem'],['movimentos','Movimentos'],['paletes','Paletes por devolver']];
+type Tab = 'recolha' | 'portas' | 'lotes' | 'contagem' | 'movimentos' | 'paletes';
+const TABS: [Tab,string][] = [['recolha','Lista de recolha'],['portas','Portas'],['lotes','Lotes e validades'],['contagem','Contagem'],['movimentos','Movimentos'],['paletes','Paletes por devolver']];
 const WHY: Record<Move['why'],string> = {saida:'Saiu numa carga',entrada:'Entrada',contagem:'Contagem',devolucao:'Devolução ou recolha',acerto:'Acerto'};
 const natural = (a: string, b: string) => a.localeCompare(b,'pt',{numeric:true});
 export function Who() {
@@ -27,12 +29,13 @@ function Picking() {
   usePending();
   const {loads,vehicles,goods} = useData(d => d), open = loads.filter(l => isOpen(l) && l.plan?.placed.length).sort((a,b) => a.date.localeCompare(b.date)), [id,setId] = useState(''), [by,setBy] = useState<'carga' | 'corredor'>('carga'), load = open.find(l => l.id === id) ?? open[0], v = vehicles.find(x => x.id === load?.vehicleId);
   const rows = useMemo(() => load ? pickRows(goods,stepsOf(load,v)) : [],[load,goods,v]);
+  const pick = usePickLots(load);
   if (!load) return <Empty icon="Package" title="Nada para preparar" text="A lista aparece quando houver uma carga arrumada e por sair."><Btn onClick={() => go('cargas')}>Ver cargas</Btn></Empty>;
-  const got = (g: string) => load.picked?.[g] ?? 0, put = (g: string, n: number) => patchLoad(load.id,l => ({picked:{...l.picked,[g]:n}})), list = [...rows].sort((a,b) => by === 'carga' ? a.first - b.first : natural(a.goods.spot || 'zzz',b.goods.spot || 'zzz') || a.first - b.first), total = rows.reduce((s,r) => s + r.qty,0), ready = rows.reduce((s,r) => s + Math.min(r.qty,got(r.goods.id)),0);
+  const lots = pick?.uses ?? [], got = (g: string) => load.picked?.[g] ?? 0, put = (g: string, n: number) => patchLoad(load.id,l => ({picked:{...l.picked,[g]:n}})), list = [...rows].sort((a,b) => by === 'carga' ? a.first - b.first : natural(a.goods.spot || 'zzz',b.goods.spot || 'zzz') || a.first - b.first), total = rows.reduce((s,r) => s + r.qty,0), ready = rows.reduce((s,r) => s + Math.min(r.qty,got(r.goods.id)),0);
   const scan = () => readCode('Recolher mercadoria',code => { const g = findGoods(code), r = g && rows.find(x => x.goods.id === g.id), now = getData().loads.find(l => l.id === load.id)!; if (!g || !r) return {ok:false,title:g ? `${g.name} não vai nesta carga` : 'Código desconhecido',detail:code}; const n = now.picked?.[g.id] ?? 0; if (n >= r.qty) return {ok:false,title:`${g.name} já está completo`,detail:`${r.qty} de ${r.qty}`}; put(g.id,n + 1); return {ok:true,title:g.name,detail:`${n + 1} de ${r.qty}`}; },'Leia cada volume que tira da prateleira.');
   return <><div className="lookup"><Select label="Carga a preparar" value={load.id} onChange={e => setId(e.target.value)} options={open.map(l => [l.id,`${l.number}, ${l.name || 'sem nome'} (${dateLabel(l.date)})`] as const)}/><Segments label="Ordem da lista" value={by} onValue={setBy} items={[['carga','Ordem de carregar'],['corredor','Volta ao armazém']]}/><Btn icon="ScanBarcode" onClick={scan}>Ler código</Btn></div>
     <section className="page-section"><div className="section-heading"><h2>{ready} de {plural(total,'volume recolhido','volumes recolhidos')}</h2>{ready === total && <Btn look="primary" icon="ListChecks" onClick={() => go('carregar-' + load.id)}>Carregar</Btn>}</div>
-      <ul className="pick-rows">{list.map(r => { const n = Math.min(r.qty,got(r.goods.id)), short = !r.build && r.goods.stock < r.qty; return <li key={r.goods.id} data-ok={n === r.qty || undefined}><b className="spot">{r.goods.spot || '—'}</b><span><strong>{r.goods.name}</strong><small>Entra no passo {r.first}{r.goods.code && ` · ${r.goods.code}`}</small>{short && <Badge tone="red">Só há {n0(r.goods.stock)}</Badge>}{r.build && <Badge>Palete montada</Badge>}</span><em>{n}<small> de {r.qty}</small></em><IconBtn icon={n === r.qty ? 'RotateCcw' : 'Check'} label={n === r.qty ? `Desfazer ${r.goods.name}` : `${r.goods.name}: tudo recolhido`} onClick={() => put(r.goods.id,n === r.qty ? 0 : r.qty)}/></li>; })}</ul>
+      <ul className="pick-rows">{list.map(r => { const n = Math.min(r.qty,got(r.goods.id)), short = !r.build && r.goods.stock < r.qty; return <li key={r.goods.id} data-ok={n === r.qty || undefined}><b className="spot">{r.goods.spot || '—'}</b><span><strong>{r.goods.name}</strong><small>Entra no passo {r.first}{r.goods.code && ` · ${r.goods.code}`}</small>{short && <Badge tone="red">Só há {n0(r.goods.stock)}</Badge>}{r.build && <Badge>Palete montada</Badge>}{lots.filter(u => u.goodsId === r.goods.id).length > 0 && <small className="lot-line">{lots.filter(u => u.goodsId === r.goods.id).map(u => `lote ${u.code}: ${u.qty}`).join(', ')}</small>}</span><em>{n}<small> de {r.qty}</small></em><IconBtn icon={n === r.qty ? 'RotateCcw' : 'Check'} label={n === r.qty ? `Desfazer ${r.goods.name}` : `${r.goods.name}: tudo recolhido`} onClick={() => put(r.goods.id,n === r.qty ? 0 : r.qty)}/></li>; })}</ul>
       <p className="field-help">A «ordem de carregar» põe primeiro o que entra primeiro no veículo. O lugar de cada artigo escreve-se na ficha dele, em Mercadoria.</p></section></>;
 }
 function Counting() {
@@ -74,5 +77,5 @@ export function Armazem({tab}: {tab: string}) {
   const now = TABS.some(t => t[0] === tab) ? tab as Tab : 'recolha', {loads,swaps} = useData(d => d), waiting = loads.filter(l => isOpen(l) && l.lines.length && l.date <= today()).length, owed = debts(swaps).reduce((s,r) => s + Math.max(0,r.owed),0);
   return <main id="main" data-page="armazem"><Heading title="Armazém" scene="stock" note="Preparar, contar e saber quem mexeu em quê."
       rail={<div className="flow-tabs" role="group" aria-label="Partes do armazém">{TABS.map(([k,t]) => <button type="button" key={k} aria-pressed={now === k} onClick={() => go('armazem-' + k)}>{t}{k === 'recolha' && waiting > 0 && <b>{waiting}</b>}{k === 'paletes' && owed > 0 && <b>{owed}</b>}</button>)}</div>}/>
-    {now === 'recolha' ? <Picking/> : now === 'contagem' ? <Counting/> : now === 'movimentos' ? <Moves/> : <Pallets/>}</main>;
+    {now === 'recolha' ? <Picking/> : now === 'portas' ? <DoorPlan/> : now === 'lotes' ? <Lots/> : now === 'contagem' ? <Counting/> : now === 'movimentos' ? <Moves/> : <Pallets/>}</main>;
 }

@@ -1,8 +1,9 @@
 // Relatórios: ocupação, custo por entrega, veículos parados e o previsto contra o que aconteceu.
 import {useMemo, useState} from 'react';
 import {ENOUGH, learn, toMin} from '../cargo/clock';
-import {tripCost} from '../cargo/costs';
-import {measure} from '../cargo/pack';
+import {whole} from '../cargo/decks';
+import {fitted} from '../cargo/plan';
+import {trueCost} from '../cargo/spend';
 import type {Load} from '../cargo/types';
 import {go} from '../data/router';
 import {today, useData} from '../data/store';
@@ -21,8 +22,8 @@ function Bars({title, note, rows, max, line, lineText}: {title: string; note: st
     {line !== undefined && !table && <p className="chart-key"><s/>{lineText}</p>}</section>;
 }
 export function Relatorios() {
-  const {loads,vehicles,settings} = useData(d => d), [span,setSpan] = useState<Span>('90'), from = back(Number(span)), s = settings[0], unit = useMemo(() => new Map(vehicles.map(v => [v.id,v])),[vehicles]);
-  const list = useMemo(() => loads.filter(l => (l.state === 'done' || l.state === 'out') && l.date >= from && unit.has(l.vehicleId)).map(l => { const v = unit.get(l.vehicleId)!, m = measure(l.plan?.placed ?? [],v), km = l.realKm ?? l.km; return {l,v,m,km,cost:km ? tripCost(km,v,s).total : null}; }),[loads,from,unit,s]);
+  const {loads,vehicles,settings,expenses} = useData(d => d), [span,setSpan] = useState<Span>('90'), from = back(Number(span)), s = settings[0], unit = useMemo(() => new Map(vehicles.map(v => [v.id,v])),[vehicles]);
+  const list = useMemo(() => loads.filter(l => (l.state === 'done' || l.state === 'out') && l.date >= from && unit.has(l.vehicleId)).map(l => { const v = unit.get(l.vehicleId)!, m = whole(l.plan?.placed ?? [],fitted(v,l)), km = l.realKm ?? l.km; return {l,v,m,km,cost:km ? trueCost(l,v,s,expenses).total : null}; }),[loads,from,unit,s,expenses]);
   const priced = list.filter(x => x.cost !== null), drops = priced.reduce((n,x) => n + x.l.stops.length,0), cost = priced.reduce((n,x) => n + x.cost!,0), room = list.reduce((n,x) => n + x.m.room,0), full = room ? list.reduce((n,x) => n + x.m.volume,0) / room * 100 : 0;
   const timed = list.flatMap(x => x.l.stops.filter(t => t.arrived && t.to).map(t => minutes(t.arrived!) <= toMin(t.to)! + 5)), issues = list.flatMap(x => x.l.stops.flatMap(t => t.proof?.issues ?? [])).length;
   const per = vehicles.map(v => { const mine = list.filter(x => x.v.id === v.id), r = mine.reduce((n,x) => n + x.m.room,0), days = new Set(mine.map(x => x.l.date)).size; return {v,n:mine.length,days,pct:r ? mine.reduce((n,x) => n + x.m.volume,0) / r * 100 : 0,weight:mine.length ? mine.reduce((n,x) => n + x.m.weightPct,0) / mine.length : 0}; });
@@ -31,7 +32,7 @@ export function Relatorios() {
   const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${n0(Math.abs(n))}`;
   return <main id="main" data-page="relatorios"><Heading title="Relatórios" scene="painel" note="O que as suas cargas mostram, sem ter de fazer contas." actions={<Segments label="Período" value={span} onValue={setSpan} items={[['30','30 dias'],['90','90 dias'],['365','1 ano']]}/>}/>
     {!list.length ? <Empty icon="Layers" title="Ainda não há viagens neste período" text="Os números aparecem quando as cargas saírem e forem entregues."><Btn onClick={() => go('cargas')}>Ver cargas</Btn></Empty> : <>
-      <dl className="report-tiles"><div><dt>Ocupação média</dt><dd>{n0(full)}<small>%</small></dd><p>do espaço de {plural(list.length,'viagem','viagens')}</p></div><div><dt>Custo por entrega</dt><dd>{drops ? euro(cost / drops) : '—'}</dd><p>{drops ? `${euro(cost)} em ${plural(drops,'entrega','entregas')}` : 'Indique a distância das cargas'}</p></div><div><dt>Dentro da hora</dt><dd>{timed.length ? n0(timed.filter(Boolean).length / timed.length * 100) : '—'}{timed.length > 0 && <small>%</small>}</dd><p>{timed.length ? `de ${plural(timed.length,'paragem','paragens')} com hora marcada` : 'Sem paragens com hora marcada'}</p></div><div><dt>Problemas na entrega</dt><dd>{n0(issues)}</dd><p>faltas, danos e recusas</p></div></dl>
+      <dl className="report-tiles"><div><dt>Ocupação média</dt><dd>{n0(full)}<small>%</small></dd><p>do espaço de {plural(list.length,'viagem','viagens')}</p></div><div><dt>Custo por entrega</dt><dd>{drops ? euro(cost / drops) : '—'}</dd><p>{drops ? `${euro(cost)} em ${plural(drops,'entrega','entregas')}, com despesas` : 'Indique a distância das cargas'}</p></div><div><dt>Dentro da hora</dt><dd>{timed.length ? n0(timed.filter(Boolean).length / timed.length * 100) : '—'}{timed.length > 0 && <small>%</small>}</dd><p>{timed.length ? `de ${plural(timed.length,'paragem','paragens')} com hora marcada` : 'Sem paragens com hora marcada'}</p></div><div><dt>Problemas na entrega</dt><dd>{n0(issues)}</dd><p>faltas, danos e recusas</p></div></dl>
       <div className="report-grid"><Bars title="Ocupação por veículo" note="Parte do espaço que vai cheia, em média." rows={used.map(p => ({id:p.v.id,name:p.v.name,value:p.pct,text:n0(p.pct) + '%',detail:`${plural(p.n,'viagem','viagens')}, ${n0(p.weight)}% do peso`}))} max={100} line={full} lineText={`Média de todos: ${n0(full)}%`}/>
         <Bars title="Viagens por veículo" note="Quantas vezes saiu no período." rows={[...per].sort((a,b) => b.n - a.n).map(p => ({id:p.v.id,name:p.v.name,value:p.n,text:n0(p.n),detail:p.n ? plural(p.days,'dia de trabalho','dias de trabalho') : 'Esteve parado'}))} max={Math.max(1,...per.map(p => p.n))}/></div>
       {idle.length > 0 && <section className="page-section"><h2>Veículos pouco usados</h2><p className="muted">{idle.map(p => `${p.v.name} (${p.n ? plural(p.n,'viagem','viagens') : 'nenhuma viagem'})`).join(', ')}. Têm na mesma seguro, imposto e inspeção.</p></section>}

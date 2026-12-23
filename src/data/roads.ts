@@ -11,7 +11,7 @@ export async function roadState(): Promise<RoadState> { try { state ??= await ap
 const kept = new Map<string,Roads>();
 export async function roadsFor(spots: (Spot | null)[], vehicles: {v: Vehicle; hazmat: boolean}[]): Promise<Record<string,Roads> | undefined> {
   const list = [...new Map(spots.filter(s => s !== null).map(s => [spotKey(s),s])).values()];
-  if (list.length < 2 || list.length > 60 || !(await roadState()).on) return undefined;
+  if (list.length < 2 || list.length > 120 || !(await roadState()).on) return undefined;
   const out: Record<string,Roads> = {};
   // Veículos com as mesmas medidas por fora partilham a resposta.
   for (const {v,hazmat} of vehicles) {
