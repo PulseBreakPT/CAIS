@@ -55,6 +55,7 @@ export function Motorista({id}: {id: string}) {
   const {loads,vehicles,goods} = useData(d => d), load = loads.find(l => l.id === id), raw = vehicles.find(v => v.id === load?.vehicleId), v = raw && load ? fitted(raw,load) : raw;
   const [ticked,setTicked] = useState<string[]>([]), [issues,setIssues] = useState<Issue[]>([]), [turn,setTurn] = useState(0), at = load ? load.stops.findIndex(s => !s.proof) : -1, stop = load?.stops[at], map = useMemo(() => new Map(goods.map(g => [g.id,g])),[goods]);
   useEffect(() => { setTicked([]); setIssues([]); },[stop?.id]);
+  useEffect(() => { const t = setTimeout(() => scrollTo(0,0),60); return () => clearTimeout(t); },[stop?.id,load?.state]);
   const failed = (i: number) => Boolean(load?.stops[i]?.proof && !load.stops[i].proof!.by);
   // O que segue a bordo: o que ainda não saiu, o que não se conseguiu entregar e o que já se recolheu.
   const aboard = useMemo(() => { if (!load?.plan) return []; const done = new Set(load.stops.filter(s => s.proof?.by).map(s => s.id)); const refused = (b: Placed) => { const i = b.key.lastIndexOf('-'), line = b.key.slice(0,i), x = load.stops[b.stop]?.proof?.issues.find(q => q.lineId === line && q.why === 'recusado'); if (!x) return false; return load.plan!.placed.filter(o => o.key.startsWith(line + '-')).slice(-x.qty).includes(b); };

@@ -424,8 +424,9 @@ main.loader{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:0;max-wi
 .run-list span:not(.badge){display:grid;min-width:0}.run-list strong{font:700 var(--t-lg)/1.3 var(--big)}
 .run-list .icon{color:var(--muted)}
 main.driver{display:flex;flex-direction:column;height:auto;min-height:100dvh}
-.driver>header{position:sticky;top:0;z-index:4}
-.driver-view{height:clamp(200px,34dvh,380px)}
+.driver>header{flex:none}
+.driver-view{flex:none;height:clamp(200px,34dvh,380px);overflow:hidden}
+.driver-view .stage{height:100%!important}
 .driver .driver-card{flex:1;width:min(760px,100%);align-content:start;padding-bottom:calc(28px + env(safe-area-inset-bottom))}
 .driver-stop{display:flex;align-items:center;gap:16px}
 .driver-stop>b{flex:none;display:grid;place-items:center;width:60px;height:60px;border-radius:18px;color:#14100f;font:600 2.5rem/1 var(--display)}
