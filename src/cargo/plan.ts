@@ -1,0 +1,78 @@
+// Da carga escrita pela pessoa ao plano: unidades, avisos e instruções.
+import {blocked, measure, type Box} from './pack';
+import type {Goods, Left, Load, Placed, Reason, Unit, Vehicle} from './types';
+
+export const MAX_UNITS = 600;
+export const REASONS: Record<Reason,string> = {
+  size:'Não cabe neste veículo, em nenhuma posição permitida', door:'Não passa na porta', weight:'Passava o peso máximo do veículo',
+  space:'Já não há lugar que cumpra as regras', mix:'Não pode viajar com o resto: alimentos e químicos vão separados', manual:'Retirado à mão'
+};
+export const goodsMap = (goods: Goods[]) => new Map(goods.map(g => [g.id,g]));
+export function unitsOf(load: Pick<Load,'lines' | 'stops'>, goods: Map<string,Goods>): Unit[] {
+  return load.lines.flatMap(line => {
+    const g = goods.get(line.goodsId);
+    if (!g) return [];
+    const stop = Math.max(0,load.stops.findIndex(s => s.id === line.stopId));
+    return Array.from({length:line.qty},(_,i) => ({key:`${line.id}-${i}`,goodsId:g.id,name:g.name,stopId:load.stops[stop]?.id ?? '',stop,family:g.family,
+      l:g.l,w:g.w,h:g.h,weight:g.weight,maxTop:g.fragile ? 0 : g.maxTop,turn:g.turn,tip:g.tip}));
+  });
+}
+// Muda sempre que muda alguma coisa que altera a arrumação.
+export function signature(load: Load, v: Vehicle, goods: Map<string,Goods>) {
+  const text = JSON.stringify([v.l,v.w,v.h,v.payload,v.gap,v.door,v.doorW,v.doorH,v.arches,v.front,v.rear,load.respect,load.aside,load.stops.map(s => s.id),
+    load.lines.map(n => { const g = goods.get(n.goodsId); return [n.id,n.qty,n.stopId,g && [g.l,g.w,g.h,g.weight,g.turn,g.tip,g.fragile,g.maxTop,g.name,g.family]]; })]);
+  let hash = 5381;
+  for (let i = 0; i < text.length; i++) hash = hash * 33 + text.charCodeAt(i) >>> 0;
+  return hash.toString(36) + '-' + text.length;
+}
+export interface Notice { tone: 'red' | 'amber'; title: string; text: string }
+const kg = (n: number) => Math.round(n).toLocaleString('pt-PT') + ' kg';
+export function notices(placed: Placed[], v: Vehicle): Notice[] {
+  if (!placed.length) return [];
+  const m = measure(placed,v), out: Notice[] = [], [front,rear] = axleNames(v);
+  if (m.weight > v.payload) out.push({tone:'red',title:'Peso a mais',text:`A carga pesa ${kg(m.weight)} e o veículo leva ${kg(v.payload)}.`});
+  for (const [name,a] of [[front,m.axles.front],[rear,m.axles.rear]] as const) {
+    if (a.max && a.total > a.max) out.push({tone:'red',title:`${name}: peso a mais`,text:`Fica com ${kg(a.total)}, o limite é ${kg(a.max)}.`});
+    else if (a.load < -1 && a.load < (a.load - a.total) * .2) out.push({tone:'amber',title:`${name}: pouco peso`,text:'A carga está muito atrás e alivia este eixo.'});
+  }
+  const offset = (m.y! / v.w - .5) * 100;
+  if (Math.abs(offset) > 6) out.push({tone:'amber',title:`Mais peso do lado ${offset < 0 ? 'esquerdo' : 'direito'}`,text:`O centro da carga está ${Math.round(Math.abs(offset) * v.w / 100)} cm fora do meio.`});
+  const trapped = blocked(placed,v);
+  if (trapped.length) out.push({tone:'amber',title:trapped.length === 1 ? '1 volume tapado' : `${trapped.length} volumes tapados`,text:`«${trapped[0].inner.name}» sai antes de «${trapped[0].front.name}», que está à frente ou por cima.`});
+  return out;
+}
+export const axleNames = (v: Vehicle): [string,string] => v.body === 'semi' ? ['Engate do trator','Eixos do reboque'] : ['Eixo da frente','Eixo de trás'];
+
+// Explica o lugar como se fala no armazém. Esquerda e direita são as de quem olha da porta de trás para a cabina.
+export function where(box: Box, placed: Box[], v: Vehicle): string {
+  const parts: string[] = [], near = (a: number, b: number) => Math.abs(a - b) <= 3 + v.gap;
+  parts.push(near(box.x,0) ? 'encostado à cabina' : near(box.x + box.l,v.l) ? 'junto à porta de trás' : `a ${Math.round(box.x)} cm da cabina`);
+  parts.push(near(box.y,0) ? 'lado esquerdo' : near(box.y + box.w,v.w) ? 'lado direito' : Math.abs(box.y + box.w / 2 - v.w / 2) < 12 ? 'ao meio' : `a ${Math.round(box.y)} cm da esquerda`);
+  const under = [...new Set(placed.filter(p => p.key !== box.key && Math.abs(p.z + p.h - box.z) < 1 && p.x < box.x + box.l && p.x + p.l > box.x && p.y < box.y + box.w && p.y + p.w > box.y).map(p => p.name))];
+  parts.push(box.z < 1 ? 'no chão' : under.length ? `em cima de ${under.join(' e ')}` : `a ${Math.round(box.z)} cm do chão`);
+  const text = parts.join(', ');
+  return text[0].toUpperCase() + text.slice(1);
+}
+export function poseText(box: Placed): string {
+  if (box.axes[2] !== 2) return 'Deitado';
+  return box.axes[0] === 1 ? 'Rodado' : 'Ao comprido';
+}
+export interface Group { goodsId: string; stopId: string; name: string; count: number; from: number; to: number; first: Placed }
+// Volumes iguais e seguidos carregam-se como um só passo.
+export function groups(order: Placed[]): Group[] {
+  const out: Group[] = [];
+  order.forEach((b,i) => {
+    const last = out.at(-1);
+    if (last && last.goodsId === b.goodsId && last.stopId === b.stopId) { last.count++; last.to = i + 1; }
+    else out.push({goodsId:b.goodsId,stopId:b.stopId,name:b.name,count:1,from:i + 1,to:i + 1,first:b});
+  });
+  return out;
+}
+export function leftGroups(left: Left[]) {
+  const out = new Map<string,{goodsId: string; stopId: string; reason: Reason; count: number; keys: string[]}>();
+  for (const x of left) {
+    const id = [x.goodsId,x.stopId,x.reason].join('|'), row = out.get(id) ?? {goodsId:x.goodsId,stopId:x.stopId,reason:x.reason,count:0,keys:[]};
+    row.count++; row.keys.push(x.key); out.set(id,row);
+  }
+  return [...out.values()];
+}

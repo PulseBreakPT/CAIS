@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#1f1b1c">
+  <meta name="description" content="Cais Carga arruma paletes, caixas e mobília no veículo certo e mostra em 3D como carregar, passo a passo.">
+  <title>Cais Carga</title>
+  <meta name="claude:search" content="Aplicação para planear cargas de camiões e carrinhas em 3D. Escolhe-se o veículo, indicam-se paletes, caixas ou mobília e vê-se a arrumação passo a passo, com pesos, entregas, amarração e modo carregador. Cabeçalho escuro, vermelho e amarelo. Também: load planner, cubicagem, orçamento de mudanças.">
+  <link rel="icon" href="./assets/icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
+  <link rel="manifest" href="./app.webmanifest">
+  <script>(function(d){var t,s;try{t=localStorage.getItem('cais-carga.tema');s=localStorage.getItem('cais-carga.texto')}catch(e){}d.theme=t||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');d.textSize=s==='large'?'large':'normal'})(document.documentElement.dataset)</script>
+</head>
+<body>
+  <div id="icons" hidden></div>
+  <div id="app"></div>
+  <script type="module" src="./src/main.tsx"></script>
+</body>
+</html>

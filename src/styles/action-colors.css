@@ -1,0 +1,18 @@
+/* Sinalização do Cais: a cor reforça o verbo e nunca o substitui. */
+:root {
+  --signal-danger-ink:#9d2541; --signal-danger-bg:#ffedf1;
+  --signal-warning-ink:#754600; --signal-warning-bg:#fff0ce;
+  --signal-success-ink:#165b40; --signal-success-bg:#e4f4e9;
+}
+:root[data-theme=dark] {
+  --signal-danger-ink:#ffb7c5; --signal-danger-bg:#43242d;
+  --signal-warning-ink:#ffda8a; --signal-warning-bg:#402f1d;
+  --signal-success-ink:#a4e5bf; --signal-success-bg:#203a2b;
+}
+[data-action-tone=danger]{--signal-ink:var(--signal-danger-ink);--signal-bg:var(--signal-danger-bg)}
+[data-action-tone=warning]{--signal-ink:var(--signal-warning-ink);--signal-bg:var(--signal-warning-bg)}
+[data-action-tone=success]{--signal-ink:var(--signal-success-ink);--signal-bg:var(--signal-success-bg)}
+/* As ações complementares ficam neutras e só ganham superfície quando são apontadas. */
+.btn[data-action-tone]:not(.primary),.btn[data-action-tone]:not(.primary) .icon{color:var(--signal-ink)}
+.btn[data-action-tone]:not(.primary):hover:not(:disabled){background:var(--signal-bg);border-color:color-mix(in srgb,var(--signal-ink) 40%,var(--signal-bg))}
+.btn.icon-btn[data-action-tone=danger]:not(:hover,:focus-visible),.btn.icon-btn[data-action-tone=danger]:not(:hover,:focus-visible) .icon{color:var(--muted)}

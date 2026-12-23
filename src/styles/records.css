@@ -1,0 +1,3 @@
+.fact-list>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;padding:12px 0;border-top:var(--hair);font-size:var(--t-md)}
+.fact-list dt{color:var(--muted)}
+.fact-list dd{min-width:0;font-weight:600;overflow-wrap:anywhere}
