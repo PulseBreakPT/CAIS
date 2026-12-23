@@ -2,5 +2,5 @@ node_modules/
 dist/
 dist-single/
 dist-server/
-data/
+/data/
 .env
