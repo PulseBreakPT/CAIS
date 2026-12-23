@@ -1,5 +1,5 @@
 // Da carga escrita pela pessoa ao plano: unidades, avisos e instruções.
-import {deckOf, hasTrailer, onDeck, packBoth, trainOf} from './decks';
+import {deckOf, hasTrailer, onDeck, packBoth, trailerOf, trainOf} from './decks';
 import {blocked, lying, measure, zonesOf, type Box} from './pack';
 import type {Goods, Left, Load, Placed, Reason, Stage, Temp, Unit, Vehicle} from './types';
 
@@ -82,14 +82,16 @@ export function allNotices(placed: Placed[], v: Vehicle): Notice[] {
 export const axleNames = (v: Vehicle): [string,string] => v.body === 'trailer' ? [v.front.x < 0 ? 'Engate' : 'Eixo da frente','Eixos de trás'] : v.body === 'semi' ? ['Engate do trator','Eixos do reboque'] : ['Eixo da frente','Eixo de trás'];
 
 // Explica o lugar como se fala no armazém. Esquerda e direita são as de quem olha da porta de trás para a cabina.
-export function where(box: Box, placed: Box[], v: Vehicle): string {
+export function where(box: Box & {deck?: 1}, all: (Box & {deck?: 1})[], raw: Vehicle): string {
+  const both = Boolean(raw.trailer), v = both && box.deck ? trailerOf(raw) : raw, placed = both ? onDeck(all,box.deck ?? 0) : all;
   const parts: string[] = [], near = (a: number, b: number) => Math.abs(a - b) <= 3 + v.gap;
-  parts.push(near(box.x,0) ? 'encostado à cabina' : near(box.x + box.l,v.l) ? 'junto à porta de trás' : `a ${Math.round(box.x)} cm da cabina`);
+  parts.push(near(box.x,0) ? v.body === 'trailer' ? 'encostado à frente' : 'encostado à cabina' : near(box.x + box.l,v.l) ? 'junto à porta de trás' : `a ${Math.round(box.x)} cm da ${v.body === 'trailer' ? 'frente' : 'cabina'}`);
   const zones = zonesOf(v);
   if (zones.length > 1) parts.unshift(`zona ${TEMP_NAMES[(zones.find(z => box.x + box.l / 2 < z.to) ?? zones[0]).temp].toLowerCase()}`);
   parts.push(near(box.y,0) ? 'lado esquerdo' : near(box.y + box.w,v.w) ? 'lado direito' : Math.abs(box.y + box.w / 2 - v.w / 2) < 12 ? 'ao meio' : `a ${Math.round(box.y)} cm da esquerda`);
   const under = [...new Set(placed.filter(p => p.key !== box.key && Math.abs(p.z + p.h - box.z) < 1 && p.x < box.x + box.l && p.x + p.l > box.x && p.y < box.y + box.w && p.y + p.w > box.y).map(p => p.name))];
   parts.push(box.z < 1 ? 'no chão' : under.length ? `em cima de ${under.join(' e ')}` : `a ${Math.round(box.z)} cm do chão`);
+  if (both) parts.unshift(box.deck ? 'no reboque' : 'no camião');
   const text = parts.join(', ');
   return text[0].toUpperCase() + text.slice(1);
 }
@@ -105,7 +107,7 @@ export function groups(order: Placed[]): Group[] {
   const out: Group[] = [];
   order.forEach((b,i) => {
     const last = out.at(-1);
-    if (last && last.goodsId === b.goodsId && last.stopId === b.stopId) { last.count++; last.to = i + 1; }
+    if (last && last.goodsId === b.goodsId && last.stopId === b.stopId && last.first.deck === b.deck) { last.count++; last.to = i + 1; }
     else out.push({goodsId:b.goodsId,stopId:b.stopId,name:b.name,count:1,from:i + 1,to:i + 1,first:b});
   });
   return out;

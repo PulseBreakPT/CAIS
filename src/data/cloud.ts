@@ -2,9 +2,10 @@
 import {useSyncExternalStore} from 'react';
 import {getData, getPhoto, KINDS, normal, onChange, putPhoto, remove, replace, save, setPerson, type Kind, type Offer} from './store';
 
-export interface Me { id: string; name: string; email: string; role: 'admin' | 'member'; org: string }
-export interface Cloud { mode: 'checking' | 'device' | 'guest' | 'in'; me: Me | null; pending: number; error: string; offline: boolean }
-let cloud: Cloud = {mode:'checking',me:null,pending:0,error:'',offline:false}, timer = 0, since = 0, running = false;
+export type Role = 'admin' | 'member' | 'warehouse' | 'driver';
+export interface Me { id: string; name: string; email: string; role: Role; org: string; driverId?: string | null }
+export interface Cloud { mode: 'checking' | 'device' | 'guest' | 'in'; me: Me | null; pending: number; error: string; offline: boolean; ready: boolean }
+let cloud: Cloud = {mode:'checking',me:null,pending:0,error:'',offline:false,ready:false}, timer = 0, since = 0, running = false;
 const watchers = new Set<() => void>(), set = (next: Partial<Cloud>) => { cloud = {...cloud,...next}; watchers.forEach(w => w()); };
 export const useCloud = () => useSyncExternalStore(run => { watchers.add(run); return () => { watchers.delete(run); }; },() => cloud);
 class NoNet extends Error {}
@@ -44,7 +45,7 @@ export async function sync() {
       dirty.delete(key);
       if (row.data) { if (JSON.stringify(mine) !== JSON.stringify(row.data)) save(row.kind,row.data as never,true); } else if (mine) remove(row.kind,row.id,true);
     }
-    since = answer.now; keep(); set({pending:dirty.size,error:''});
+    since = answer.now; keep(); set({pending:dirty.size,error:'',ready:true});
     await sendShots();
     if (dirty.size) { clearTimeout(timer); timer = window.setTimeout(sync,400); }
   } catch (error) { set({error:(error as Error).message}); }

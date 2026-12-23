@@ -1,7 +1,8 @@
 // O que várias páginas precisam de saber sobre uma carga.
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {ask} from '../cargo/client';
-import {measure, sequence, type Box} from '../cargo/pack';
+import {allSteps, onDeck, whole} from '../cargo/decks';
+import type {Box} from '../cargo/pack';
 import {fitted, MAX_UNITS, signature} from '../cargo/plan';
 import type {Goods, Load, LoadState, Placed, Vehicle} from '../cargo/types';
 import {getData, patchLoad, save, useData} from '../data/store';
@@ -19,7 +20,7 @@ export function colorer(by: ColorBy, goods: Goods[], load: Load) {
 // Ordem dos passos: o que já está carregado fica primeiro, pela ordem em que entrou.
 export function stepsOf(load: Load, v: Vehicle | undefined): Placed[] {
   if (!load.plan || !v) return [];
-  const rank = new Map(load.loaded.map((k,i) => [k,i])), all = sequence(load.plan.placed,v);
+  const rank = new Map(load.loaded.map((k,i) => [k,i])), all = allSteps(load.plan.placed,v);
   return [...all.filter(b => rank.has(b.key)).sort((a,b) => rank.get(a.key)! - rank.get(b.key)!),...all.filter(b => !rank.has(b.key))];
 }
 export const unitCount = (load: Load) => load.lines.reduce((s,l) => s + l.qty,0);
@@ -53,8 +54,9 @@ export function usePending() {
     return () => { alive = false; };
   },[next?.id]); // eslint-disable-line
 }
-export function useFigures(load: Load, vehicle?: Vehicle) { return useMemo(() => load.plan && vehicle ? measure(load.plan.placed,fitted(vehicle,load)) : null,[load.plan,vehicle]); }
+export function useFigures(load: Load, vehicle?: Vehicle) { return useMemo(() => load.plan && vehicle ? whole(load.plan.placed,fitted(vehicle,load)) : null,[load.plan,vehicle]); }
 export function Thumb({load, vehicle}: {load: Load; vehicle?: Vehicle}) {
   const goods = useData(d => d.goods);
-  return vehicle ? <IsoView vehicle={fitted(vehicle,load)} boxes={load.plan?.placed ?? []} colorOf={colorer(load.stops.length > 1 ? 'entrega' : 'artigo',goods,load)}/> : null;
+  return vehicle ? <IsoView vehicle={fitted(vehicle,load)} boxes={onDeck(load.plan?.placed ?? [],0)} colorOf={colorer(load.stops.length > 1 ? 'entrega' : 'artigo',goods,load)}/> : null;
 }
+export const DeckPick = ({deck, onValue}: {deck: 0 | 1; onValue: (d: 0 | 1) => void}) => <div className="stage-pick" role="group" aria-label="Que caixa ver"><button type="button" aria-pressed={!deck} onClick={() => onValue(0)}>Camião</button><button type="button" aria-pressed={Boolean(deck)} onClick={() => onValue(1)}>Reboque</button></div>;

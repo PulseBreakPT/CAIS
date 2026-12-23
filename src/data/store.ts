@@ -81,7 +81,7 @@ export function shift(goodsId: string, delta: number, why: Move['why'], note = '
   save('moves',{id:uid(),at:new Date().toISOString(),goodsId,delta,after,why,by:person(),note,...(loadId ? {loadId} : {})});
 }
 // Uma palete montada gasta o que leva dentro, não uma «palete».
-function contents(id: string, n: number, into: Record<string,number>) {
+export function contents(id: string, n: number, into: Record<string,number>) {
   const g = data.goods.find(x => x.id === id);
   if (g?.build) contentOf(g.build).forEach((k,inner) => { into[inner] = (into[inner] ?? 0) + k * n; }); else into[id] = (into[id] ?? 0) + n;
 }

@@ -1,6 +1,6 @@
 // Pedido de plano por outros programas: valida, completa e devolve posições, passos e avisos.
-import {sequence, measure} from '../src/cargo/pack';
-import {notices, REASONS, where} from '../src/cargo/plan';
+import {allSteps, whole} from '../src/cargo/decks';
+import {allNotices, REASONS, where} from '../src/cargo/plan';
 import type {Goods, Load, Plan, Temp, Vehicle} from '../src/cargo/types';
 import type {Job} from '../src/cargo/solve';
 
@@ -40,7 +40,7 @@ export function readRequest(body: unknown, vehicles: Vehicle[], catalog: Goods[]
     const flag = (k: string, d: boolean) => typeof raw[k] === 'boolean' ? raw[k] as boolean : d;
     goods.push({id:'g' + i,name:text(raw.name) || known?.name || code || `Artigo ${i + 1}`,code,kind:SHAPES[text(raw.shape)] ?? known?.kind ?? 'caixa',temp:TEMPS[text(raw.temperature)] ?? known?.temp,cut:raw.cutLength !== undefined ? {l:number(raw.cutLength,`${at}.cutLength`,1,1600),w:number(raw.cutWidth,`${at}.cutWidth`,1,1600)} : known?.cut,color:known?.color ?? '#d9a066',l:number(raw.length,`${at}.length`,1,1600,known?.l),w:number(raw.width,`${at}.width`,1,1600,known?.w),h:number(raw.height,`${at}.height`,1,400,known?.h),weight:number(raw.weight,`${at}.weight`,0,60000,known?.weight),
       turn:flag('canRotate',known?.turn ?? true),tip:flag('canTip',known?.tip ?? false),fragile:flag('fragile',known?.fragile ?? false),maxTop:raw.maxWeightOnTop === undefined ? known?.maxTop ?? null : number(raw.maxWeightOnTop,`${at}.maxWeightOnTop`,0,60000),
-      family:raw.family === 'food' ? 'alimentos' : raw.family === 'chemical' ? 'quimicos' : known?.family ?? 'geral',stock:0,min:0});
+      family:raw.family === 'food' ? 'alimentos' : raw.family === 'chemical' ? 'quimicos' : known?.family ?? 'geral',stock:0,min:0,...(known?.adr ? {adr:known.adr} : {})});
     const stop = number(raw.stop,`${at}.stop`,1,100,1);
     if (!Number.isInteger(stop)) throw new Wrong(`«${at}.stop» tem de ser inteiro.`);
     while (stops.length < stop) stops.push({id:'s' + stops.length,name:`Entrega ${stops.length + 1}`,address:''});
@@ -51,12 +51,12 @@ export function readRequest(body: unknown, vehicles: Vehicle[], catalog: Goods[]
 }
 export const jobOf = ({load,vehicle,goods}: ReturnType<typeof readRequest>): Extract<Job,{type: 'plan'}> => ({type:'plan',load,vehicle,goods,keep:'none'});
 export function answer({vehicle,goods}: ReturnType<typeof readRequest>, plan: Plan) {
-  const order = sequence(plan.placed,vehicle), m = measure(order,vehicle), item = (id: string) => Number(id.slice(1)), codes = new Map(goods.map(g => [g.id,g]));
+  const order = allSteps(plan.placed,vehicle), m = whole(order,vehicle), item = (id: string) => Number(id.slice(1)), codes = new Map(goods.map(g => [g.id,g]));
   return {
     fits:plan.left.length === 0,vehicle:{name:vehicle.name,length:vehicle.l,width:vehicle.w,height:vehicle.h,payload:vehicle.payload},
     summary:{placed:order.length,left:plan.left.length,weight:Math.round(m.weight * 10) / 10,volumePercent:Math.round(m.volumePct * 10) / 10,lengthUsed:Math.round(m.length)},
-    steps:order.map((b,i) => ({step:i + 1,item:item(b.goodsId),name:b.name,code:codes.get(b.goodsId)!.code || undefined,stop:b.stop + 1,x:b.x,y:b.y,z:b.z,length:b.l,width:b.w,height:b.h,lying:b.axes[2] !== 2,...(b.spin === undefined ? {} : {quarterTurns:b.spin}),where:where(b,order,vehicle)})),
+    steps:order.map((b,i) => ({step:i + 1,item:item(b.goodsId),name:b.name,code:codes.get(b.goodsId)!.code || undefined,stop:b.stop + 1,x:b.x,y:b.y,z:b.z,length:b.l,width:b.w,height:b.h,lying:b.axes[2] !== 2,...(b.spin === undefined ? {} : {quarterTurns:b.spin}),...(b.deck ? {trailer:true} : {}),where:where(b,order,vehicle)})),
     pickups:plan.stages?.map(s => ({stop:Number(s.stopId.slice(1)) + 1,needsMoving:s.moves,items:s.placed.map(b => ({item:item(b.goodsId),name:b.name,x:b.x,y:b.y,z:b.z})),left:s.left.length})),
-    left:plan.left.map(x => ({item:item(x.goodsId),name:codes.get(x.goodsId)!.name,reason:x.reason,text:REASONS[x.reason]})),warnings:notices(order,vehicle).map(n => `${n.title}. ${n.text}`)
+    left:plan.left.map(x => ({item:item(x.goodsId),name:codes.get(x.goodsId)!.name,reason:x.reason,text:REASONS[x.reason]})),warnings:allNotices(order,vehicle).map(n => `${n.title}. ${n.text}`)
   };
 }

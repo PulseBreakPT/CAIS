@@ -11,16 +11,16 @@ export async function decode<T>(text: string): Promise<T> { return JSON.parse(ne
 export interface Shared { vehicle: Vehicle; goods: Goods[]; load: Load; order: Placed[] }
 type Packed = {v: 1; c: Vehicle; g: Goods[]; l: Pick<Load,'number' | 'name' | 'date' | 'driver' | 'stops'>; p: number[][]};
 export function shrink(load: Load, vehicle: Vehicle, goods: Goods[], order: Placed[]): Packed {
-  const used = goods.filter(g => order.some(b => b.goodsId === g.id)).map(({build: _b,spot: _s,...g}) => ({...g,stock:0,min:0}));
+  const used = goods.filter(g => order.some(b => b.goodsId === g.id)).map(({build: _b,spot: _s,adr: _a,...g}) => ({...g,stock:0,min:0}));
   const {papers: _p,odo: _o,...plain} = vehicle;
   return {v:1,c:plain,g:used,l:{number:load.number,name:load.name,date:load.date,driver:load.driver,stops:load.stops.map(({id,name,address}) => ({id,name,address}))},
-    p:order.map(b => [used.findIndex(g => g.id === b.goodsId),b.stop,b.x,b.y,b.z,b.axes[0] * 100 + b.axes[1] * 10 + b.axes[2],...(b.spin === undefined ? [] : [b.spin])])};
+    p:order.map(b => [used.findIndex(g => g.id === b.goodsId),b.stop,b.x,b.y,b.z,b.axes[0] * 100 + b.axes[1] * 10 + b.axes[2],...(b.spin === undefined && !b.deck ? [] : [b.spin ?? -1]),...(b.deck ? [1] : [])])};
 }
 export function expand(data: Packed): Shared {
   if (data?.v !== 1 || !Array.isArray(data.p)) throw new Error('Esta ligação não é válida.');
-  const order = data.p.map(([gi,stop,x,y,z,a,spin],i): Placed => {
+  const order = data.p.map(([gi,stop,x,y,z,a,spin,deck],i): Placed => {
     const g = data.g[gi], axes: Placed['axes'] = [Math.floor(a / 100),Math.floor(a / 10) % 10,a % 10], size = [g.l,g.w,g.h];
-    return {key:'u' + i,goodsId:g.id,name:g.name,stopId:data.l.stops[stop]?.id ?? '',stop,weight:g.weight,maxTop:g.maxTop,turn:g.turn,tip:g.tip,cut:g.kind === 'canto' ? g.cut : null,round:roundOf(g),...(spin === undefined ? {} : {spin}),x,y,z,l:size[axes[0]],w:size[axes[1]],h:size[axes[2]],axes};
+    return {key:'u' + i,goodsId:g.id,name:g.name,stopId:data.l.stops[stop]?.id ?? '',stop,weight:g.weight,maxTop:g.maxTop,turn:g.turn,tip:g.tip,cut:g.kind === 'canto' ? g.cut : null,round:roundOf(g),...(spin === undefined || spin < 0 ? {} : {spin}),...(deck ? {deck:1 as const} : {}),x,y,z,l:size[axes[0]],w:size[axes[1]],h:size[axes[2]],axes};
   });
   const load: Load = {id:'ver',vehicleId:data.c.id,state:'ready',lines:[],respect:true,aside:[],loaded:[],plan:null,km:0,before:0,photos:[],dispatched:{},...data.l};
   return {vehicle:data.c,goods:data.g,load,order};

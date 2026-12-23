@@ -37,7 +37,14 @@ export function Truck({vehicle:v}: {vehicle: Vehicle}) {
   const glass = v.body === 'van' ? {x:-.55,y:H * .77 + .1,h:Math.hypot(.62,H * .42),a:Math.atan2(.7,H * .48)} : v.body === 'truck' ? {x:-1.53,y:Math.min(H * .61,1.3),h:Math.min(H * .38,.78),a:Math.atan2(.38,Math.min(H * .42,.9))} : {x:-1.96,y:H * .67,h:H * .42,a:Math.atan2(.33,H * .5)};
   const doorW = v.door === 'rear' ? W / 2 : 0;
   return <group>
-    <group position={[front,floor,0]}>
+    {/* reboque: lança até ao engate, em vez de cabina */}
+    {v.body === 'trailer' && <group>
+      {[-1,1].map(s => <mesh key={s} position={[front - .62,floor - .34,s * .2]} rotation-y={s * .3} castShadow><boxGeometry args={[1.35,.1,.1]}/><meshStandardMaterial color={DARK} roughness={.6}/></mesh>)}
+      <mesh position={[front - 1.3,floor - .34,0]} rotation-x={Math.PI / 2}><torusGeometry args={[.09,.035,12,28]}/><meshStandardMaterial color="#8a8587" metalness={.6} roughness={.35}/></mesh>
+      <Block size={[.06,H * .98,W]} at={[front - .03,floor + H / 2,0]} color={RED}/>
+      {v.front.x < 0 && <Block size={[.07,floor - .34,.07]} at={[front - .85,(floor - .34) / 2,.12]} color="#6d6467"/>}
+    </group>}
+    {v.body !== 'trailer' && <group position={[front,floor,0]}>
       <mesh geometry={body} castShadow receiveShadow><meshStandardMaterial color={RED} roughness={.42} metalness={.12}/></mesh>
       <mesh position={[glass.x,glass.y,0]} rotation-z={-glass.a}><boxGeometry args={[.05,glass.h,Math.min(W,2.35) * .86]}/><meshStandardMaterial color={GLASS} roughness={.12} metalness={.5}/></mesh>
       {[-1,1].map(s => <group key={s} position-z={s * (v.body === 'van' ? W / 2 + .035 : v.body === 'truck' ? Math.min(W,2.35) / 2 + .002 : 1.212)}>
@@ -45,7 +52,7 @@ export function Truck({vehicle:v}: {vehicle: Vehicle}) {
       </group>)}
       {[-1,1].map(s => <mesh key={s} position={v.body === 'van' ? [-1.72,H * .16,s * (W / 2 - .22)] : v.body === 'truck' ? [-1.83,-.12,s * .85] : [-2.18,-.2,s * .9]}><boxGeometry args={[.05,.13,.26]}/><meshStandardMaterial color="#fff6d6" emissive="#ffe9a0" emissiveIntensity={.5}/></mesh>)}
       <Block size={[.14,.2,Math.min(W + .04,2.4)]} at={v.body === 'van' ? [-1.7,-.22,0] : v.body === 'truck' ? [-1.82,-.42,0] : [-2.16,-.52,0]} color={DARK}/>
-    </group>
+    </group>}
     {/* piso e chassis */}
     <mesh position={[0,floor - .045,0]} receiveShadow castShadow><boxGeometry args={[L,.09,W + .04]}/><meshStandardMaterial color="#b99c70" roughness={.9}/></mesh>
     {big && [-1,1].map(s => <Block key={s} size={[L + (v.body === 'semi' ? -.6 : .6),.18,.1]} at={[v.body === 'semi' ? .3 : -.25,floor - .2,s * .42]} color={DARK}/>)}
@@ -67,11 +74,11 @@ export function Truck({vehicle:v}: {vehicle: Vehicle}) {
     {v.door === 'side' && <mesh position={[0,floor + H - .05,-W / 2 - .05]}><boxGeometry args={[L,.22,.09]}/><meshStandardMaterial color={RED} roughness={.7}/></mesh>}
     {/* rodas */}
     {[-1,1].map(s => <group key={s}>
-      <Wheel x={v.body === 'semi' ? front - 1.35 : axle(v.front.x)} z={s * (big ? .98 : out)} r={r} w={.26}/>
+      {!(v.body === 'trailer' && v.front.x < 0) && <Wheel x={v.body === 'semi' ? front - 1.35 : axle(v.front.x)} z={s * (big ? .98 : out)} r={r} w={.26}/>}
       {v.body === 'semi' ? <>
         <Wheel x={axle(v.front.x)} z={s * .92} r={r} w={.5}/>
         {[-1.31,0,1.31].map(d => <Wheel key={d} x={axle(v.rear.x) + d} z={s * .98} r={r} w={.38}/>)}
-      </> : <Wheel x={axle(v.rear.x)} z={s * (big ? .94 : out)} r={r} w={v.l > 550 ? .48 : .26}/>}
+      </> : v.body === 'trailer' && v.front.x < 0 ? [-.66,.66].map(d => <Wheel key={d} x={axle(v.rear.x) + d} z={s * .94} r={r} w={.38}/>) : <Wheel x={axle(v.rear.x)} z={s * (big ? .94 : out)} r={r} w={v.l > 550 ? .48 : .26}/>}
     </group>)}
     {v.body === 'semi' && <Block size={[2.9,.2,.9]} at={[front - .1,floor - .42,0]} color={DARK}/>}
     <Block size={[.08,.16,W]} at={[rear + .02,floor - .22,0]} color={DARK}/>

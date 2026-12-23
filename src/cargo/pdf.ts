@@ -2,7 +2,9 @@
 import type {jsPDF as Doc} from 'jspdf';
 import {encodeEan13} from '../ui/ean13.js';
 import {isoScene} from './iso';
+import {deckOf, onDeck, whole} from './decks';
 import {measure, type Box} from './pack';
+import {adrOf, adrText} from './adr';
 import {axleNames, groups, leftGroups, poseText, REASONS, where} from './plan';
 import type {Goods, Load, Placed, Vehicle} from './types';
 
@@ -33,18 +35,20 @@ function head(doc: Doc, title: string, right: string, W: number) {
   doc.setFillColor(...INK); doc.rect(0,0,W,20,'F'); doc.setFillColor(...RED); doc.rect(0,20,W,1.2,'F');
   text(doc,'Cais Carga',12,12.8,{size:15,bold:true,color:[255,255,255]}); text(doc,title,W / 2,12.6,{size:11,color:[230,224,226],align:'center'}); text(doc,right,W - 12,12.6,{size:11,bold:true,color:[255,218,8],align:'right'});
 }
-export async function sheetPdf(load: Load, v: Vehicle, order: Placed[], color: (b: Box) => string) {
-  const doc = await open(), W = 210, m = measure(order,v), stop = (id: string) => load.stops.findIndex(s => s.id === id), [fa,ra] = axleNames(v);
+export async function sheetPdf(load: Load, v: Vehicle, order: Placed[], color: (b: Box) => string, goods: Goods[] = []) {
+  const doc = await open(), W = 210, m = whole(order,v), stop = (id: string) => load.stops.findIndex(s => s.id === id), danger = adrOf(load,new Map(goods.map(g => [g.id,g])));
   head(doc,'Folha de carga',load.number,W);
   text(doc,load.name || 'Carga ' + load.number,12,33,{size:17,bold:true,max:186});
   text(doc,[v.name,v.plate,day(load.date),load.driver && 'Motorista: ' + load.driver].filter(Boolean).join('   ·   '),12,40,{size:10,color:SOFT});
-  drawing(doc,v,order,color,12,44,118,82);
-  const facts: [string,string][] = [['Volumes',nf(order.length)],['Peso da carga',`${nf(m.weight)} de ${nf(v.payload)} kg`],['Espaço ocupado',`${nf(m.volumePct)}%  (${nf(m.volume,1)} m³)`],['Comprimento usado',`${nf(m.length)} de ${nf(v.l)} cm`],[fa,m.axles.front.max ? `${nf(m.axles.front.total)} de ${nf(m.axles.front.max)} kg` : `+${nf(m.axles.front.load)} kg`],[ra,m.axles.rear.max ? `${nf(m.axles.rear.total)} de ${nf(m.axles.rear.max)} kg` : `+${nf(m.axles.rear.load)} kg`]];
-  facts.forEach(([k,val],i) => { const y = 52 + i * 11.5; text(doc,k,138,y,{size:8.5,color:SOFT}); text(doc,val,138,y + 5,{size:11.5,bold:true}); });
+  const sides = (v.trailer ? [0,1] as const : [0] as const).map(d => { const at = deckOf(v,d,order), mine = onDeck(order,d); return {at,mine,m:measure(mine,at),name:d ? 'Reboque' : 'Camião'}; });
+  sides.forEach((s,i) => { drawing(doc,s.at,s.mine,color,12 + i * 61,44,sides.length > 1 ? 57 : 118,82); if (sides.length > 1) text(doc,`${s.name}${s.at.plate ? `, ${s.at.plate}` : ''}`,12 + i * 61,50,{size:8.5,bold:true}); });
+  const facts: [string,string][] = [['Volumes',nf(order.length)],['Peso da carga',`${nf(m.weight)} de ${nf(v.payload + (v.trailer?.payload ?? 0))} kg`],['Espaço ocupado',`${nf(m.volumePct)}%  (${nf(m.volume,1)} m³)`],...(sides.length < 2 ? [['Comprimento usado',`${nf(m.length)} de ${nf(v.l)} cm`] as [string,string]] : []),...sides.flatMap(s => axleNames(s.at).map((n,i): [string,string] => { const a = i ? s.m.axles.rear : s.m.axles.front; return [sides.length > 1 ? `${s.name}: ${n.toLowerCase()}` : n,a.max ? `${nf(a.total)} de ${nf(a.max)} kg` : `+${nf(a.load)} kg`]; }))], gap = Math.min(11.5,76 / facts.length);
+  facts.forEach(([k,val],i) => { const y = 50 + i * gap; text(doc,k,138,y,{size:8.5,color:SOFT}); text(doc,val,138,y + 5,{size:11.5,bold:true}); });
   let y = 134;
   const room = (need: number) => { if (y + need > 283) { doc.addPage(); head(doc,'Folha de carga',load.number,W); y = 32; } };
   text(doc,'Entregas, pela ordem do percurso',12,y,{size:11.5,bold:true}); y += 6;
   load.stops.forEach((s,i) => { room(7); const n = order.filter(b => b.stopId === s.id).length; text(doc,`${i + 1}.`,12,y,{bold:true,color:RED}); text(doc,s.name + (s.address ? `  (${s.address})` : ''),19,y,{max:150}); text(doc,`${nf(n)} vol.`,198,y,{align:'right',color:SOFT}); y += 6; });
+  if (danger) { y += 3; room(18); text(doc,`Matérias perigosas: ${Number.isFinite(danger.points) ? nf(danger.points) + ' pontos' : 'sem isenção'}${danger.full ? ', com ADR completo' : ', abaixo do limite de 1000'}`,12,y,{size:11.5,bold:true,color:danger.full ? RED : INK}); y += 6; for (const r of danger.rows) { room(6); text(doc,`${r.units} × ${r.goods.name}   ${adrText(r.goods.adr!)}`,12,y,{size:9,max:186}); y += 5; } text(doc,'A confirmar pelo conselheiro de segurança.',12,y,{size:8,color:SOFT}); y += 3; }
   y += 4; room(20); text(doc,'Ordem de carregamento',12,y,{size:11.5,bold:true}); y += 3;
   const columns = () => { doc.setFillColor(243,243,246); doc.rect(12,y,186,7,'F'); (['Feito',14,'N.º',27,'Artigo',47,'Entrega',104,'Onde fica',122] as (string | number)[]).forEach((c,i,a) => { if (i % 2 === 0) text(doc,String(c),a[i + 1] as number,y + 4.8,{size:8,bold:true,color:SOFT}); }); y += 7; };
   columns();

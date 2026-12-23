@@ -9,18 +9,20 @@ import {Btn, Check, dims, Field, Icon, Num, Select} from '../ui/kit';
 import {validEan13} from '../ui/ean13.js';
 import {readCode} from './scan';
 import {PhotoRuler} from './PhotoRuler';
+import {AdrFields, adrWrong} from './Adr';
 
 export const newGoods = (more: Partial<Goods> = {}): Goods => ({id:uid(),name:'',code:'',kind:'caixa',family:'geral',l:60,w:40,h:40,weight:10,color:COLORS[0],turn:true,tip:false,fragile:false,maxTop:null,stock:0,min:0,...more});
 type Draft = Omit<Goods,'l' | 'w' | 'h' | 'weight' | 'stock' | 'min'> & Record<'l' | 'w' | 'h' | 'weight' | 'stock' | 'min',number | null>;
 export function GoodsForm({goods, isNew, onDone}: {goods: Goods; isNew: boolean; onDone?: (g: Goods) => void}) {
-  const [g,setG] = useState<Draft>(goods), [limit,setLimit] = useState(goods.fragile || goods.maxTop === 0 ? 'none' : goods.maxTop === null ? 'free' : 'limit'), [ruler,setRuler] = useState(false), [seen,setSeen] = useState(!isNew || Boolean(goods.name));
+  const [g,setG] = useState<Draft>(goods), [limit,setLimit] = useState(goods.fragile || goods.maxTop === 0 ? 'none' : goods.maxTop === null ? 'free' : 'limit'), [ruler,setRuler] = useState(false), [adr,setAdr] = useState(goods.adr ?? null), [seen,setSeen] = useState(!isNew || Boolean(goods.name));
   const put = (more: Partial<Draft>) => setG(x => ({...x,...more})), twin = g.code && getData().goods.find(x => x.code === g.code && x.id !== g.id);
   const tube = g.kind === 'tubo', roll = g.kind === 'rolo', corner = g.kind === 'canto', cut = g.cut ?? {l:0,w:0};
   const submit = () => {
     if (!g.name.trim()) return 'Dê um nome ao artigo.';
     if (corner && !(cut.l > 0 && cut.w > 0 && cut.l < g.l! && cut.w < g.w!)) return 'O canto que falta tem de ser mais pequeno do que a peça.';
-    const fragile = g.fragile, next: Goods = {...g as Goods,rough:undefined,cut:corner ? cut : null,tip:corner ? false : g.tip,spot:g.spot?.trim(),name:g.name.trim(),code:g.code.trim(),stock:g.stock ?? 0,min:g.min ?? 0,fragile,maxTop:limit === 'free' && !fragile ? null : limit === 'none' || fragile ? 0 : g.maxTop ?? 0};
+    const fragile = g.fragile, next: Goods = {...g as Goods,adr:adr ? {...adr,un:adr.un.trim(),name:adr.name.trim()} : null,rough:undefined,cut:corner ? cut : null,tip:corner ? false : g.tip,spot:g.spot?.trim(),name:g.name.trim(),code:g.code.trim(),stock:g.stock ?? 0,min:g.min ?? 0,fragile,maxTop:limit === 'free' && !fragile ? null : limit === 'none' || fragile ? 0 : g.maxTop ?? 0};
     if (/^\d{13}$/.test(next.code) && !validEan13(next.code)) return 'O EAN tem um algarismo errado. Confirme os 13 números.';
+    if (adr && adrWrong(adr)) return adrWrong(adr);
     save('goods',next); close(); toast(isNew ? `«${next.name}» guardado.` : 'Alterações guardadas.'); onDone?.(next);
   };
   if (!seen) return <div className="template-list"><p className="muted">Escolha um ponto de partida. Pode mudar tudo a seguir.</p>
@@ -32,6 +34,7 @@ export function GoodsForm({goods, isNew, onDone}: {goods: Goods; isNew: boolean;
     <Field label="Nome" value={g.name} maxLength={80} required autoFocus={isNew} onChange={e => put({name:e.target.value})} data-testid="goods-name"/>
     <div className="form-grid"><Select label="Forma" value={g.kind} onChange={e => { const kind = e.target.value as Kind; put({kind,...(kind === 'tubo' ? {h:g.w} : kind === 'rolo' ? {w:g.l} : kind === 'canto' && !g.cut ? {l:Math.max(g.l ?? 0,240),w:Math.max(g.w ?? 0,200),h:Math.max(g.h ?? 0,80),cut:{l:145,w:105}} : {})}); }} options={KIND_NAMES}/><Select label="Família" value={g.family} onChange={e => put({family:e.target.value as Goods['family']})} options={FAMILIES}/></div>
     <div className="form-grid"><Select label="Temperatura no transporte" value={g.temp ?? 'seco'} onChange={e => put({temp:e.target.value as Temp})} options={TEMPS}/><Field label="Lugar no armazém" value={g.spot ?? ''} maxLength={20} placeholder="Por exemplo, A-03" onChange={e => put({spot:e.target.value.toUpperCase()})}/></div>
+    <AdrFields value={adr} onValue={setAdr}/>
     <fieldset><legend>Medidas e peso</legend>
       {goods.rough && <p className="state-caption" data-tone="amber">Este artigo chegou sem medidas. Confirme-as antes de o carregar.</p>}
       <div className={`size-grid${tube || roll ? ' is-3' : ''}`}>{tube ? <><Num label="Comprimento" unit="cm" min={1} max={1500} value={g.l} onValue={l => put({l})}/><Num label="Diâmetro" unit="cm" min={1} max={300} value={g.w} onValue={w => put({w,h:w})}/></> : roll ? <><Num label="Diâmetro" unit="cm" min={1} max={300} value={g.l} onValue={l => put({l,w:l})}/><Num label="Altura de pé" unit="cm" min={1} max={600} value={g.h} onValue={h => put({h})}/></>

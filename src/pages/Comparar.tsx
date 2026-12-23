@@ -1,0 +1,52 @@
+// Três arrumações da mesma carga, lado a lado, e a conferência por fotografia antes de fechar a porta.
+import {useEffect, useMemo, useRef, useState, type PointerEvent as Pointer} from 'react';
+import {ask} from '../cargo/client';
+import {deckOf, onDeck} from '../cargo/decks';
+import {outlines, seenFromDoor} from '../cargo/door';
+import {fitted, where} from '../cargo/plan';
+import type {Pt} from '../cargo/ruler';
+import type {Option} from '../cargo/solve';
+import type {Load, Style, Vehicle} from '../cargo/types';
+import {fetchPhoto, sendPhoto} from '../data/cloud';
+import {getData, getPhoto, patchLoad, person, shrinkPhoto, uid, useData} from '../data/store';
+import {close, Form, pop, toast} from '../ui/dialogs';
+import {Badge, Btn, dims, Field, Icon, n0, plural, Segments} from '../ui/kit';
+import {IsoView} from '../view/IsoView';
+import {colorer} from './shared';
+
+export const STYLE: Record<Style,[string,string]> = {normal:['Equilibrado','O melhor compromisso'],cheio:['Mais cheio','Deixa mais espaço livre à porta'],facil:['Mais fácil de descarregar','Cada entrega junta e à mão'],estavel:['Mais estável','Peso em baixo e ao meio']};
+export function Options({load}: {load: Load}) {
+  const {goods,vehicles} = useData(d => d), v = fitted(vehicles.find(x => x.id === load.vehicleId)!,load), [list,setList] = useState<Option[] | null>(null), [error,setError] = useState(''), color = colorer(load.stops.length > 1 ? 'entrega' : 'artigo',goods,load);
+  useEffect(() => { let on = true; ask({type:'options',load,vehicle:vehicles.find(x => x.id === load.vehicleId)!,goods}).then(r => { if (on) setList(r); }).catch(e => { if (on) setError((e as Error).message); }); return () => { on = false; }; },[]); // eslint-disable-line
+  if (error) return <p className="form-error" role="alert">{error}</p>;
+  if (!list) return <p className="waiting" role="status"><span className="spinner"/>A arrumar a mesma carga de três maneiras…</p>;
+  const rows: [string,(o: Option) => number,(n: number) => string,boolean?][] = [['Fica de fora',o => o.left,n => n ? plural(n,'volume','volumes') : 'Nada'],['Livre junto à porta',o => o.free,n => n0(n) + ' cm',true],['Tapados na entrega',o => o.reach,n => n ? plural(n,'volume','volumes') : 'Nenhum'],['Altura do peso',o => o.high,n => n0(n) + '%'],['Desvio para um lado',o => o.off,n => n0(n) + ' cm'],['Cintas por cima',o => o.straps,n => Number.isFinite(n) ? n0(n) : 'Não chegam']];
+  const use = (o: Option) => { patchLoad(load.id,{style:o.style,plan:o.plan}); close(); toast(`Plano «${STYLE[o.style][0].toLowerCase()}» escolhido.`); };
+  return <><div className="option-grid">{list.map(o => <article key={o.style} data-on={load.style === o.style || undefined}><header><strong>{STYLE[o.style][0]}</strong><small>{STYLE[o.style][1]}</small></header><div className="option-pics">{([0,1] as const).filter(d => !d || v.trailer).map(d => <IsoView key={d} vehicle={deckOf(v,d,o.plan.placed)} boxes={onDeck(o.plan.placed,d)} colorOf={color}/>)}</div>
+      <dl>{rows.map(([name,get,text,high]) => { const all = list.map(get), best = high ? Math.max(...all) : Math.min(...all), alike = all.every(n => Math.abs(n - all[0]) < .5); return <div key={name} data-best={!alike && Math.abs(get(o) - best) < .5 || undefined}><dt>{name}</dt><dd>{text(get(o))}</dd></div>; })}</dl>{o.axle > 100 && <Badge tone="red">Eixo com peso a mais</Badge>}<Btn look={load.style === o.style ? 'secondary' : 'primary'} onClick={() => use(o)} data-testid={'use-' + o.style}>{load.style === o.style ? 'Voltar a usar' : 'Usar este'}</Btn></article>)}</div>
+    {load.style && load.style !== 'normal' && <div className="actions"><Btn onClick={() => { patchLoad(load.id,{style:undefined,plan:null}); close(); }}>Voltar ao equilibrado</Btn></div>}<p className="field-help">A verde, o melhor de cada linha. Todos cumprem as mesmas regras de peso, porta e empilhamento.</p></>;
+}
+interface Shot { id: string; url: string; w: number; h: number; corners: Pt[] }
+const NAMES = ['Canto de cima, à esquerda','Canto de cima, à direita','Canto de baixo, à direita','Canto de baixo, à esquerda'];
+// Põe os contornos do plano por cima da fotografia. Quem compara é a pessoa: o programa não reconhece volumes.
+export function DoorPhoto({load, vehicle:v}: {load: Load; vehicle: Vehicle}) {
+  const goods = useData(d => d.goods), placed = load.plan!.placed, decks = ([0,1] as const).filter(d => onDeck(placed,d).length), [deck,setDeck] = useState<0 | 1>(decks.at(-1) ?? 0), box = deckOf(v,deck,placed), seen = useMemo(() => seenFromDoor(onDeck(placed,deck),box),[placed,deck]); // eslint-disable-line
+  const [shot,setShot] = useState<Shot | null>(null), [wrong,setWrong] = useState<string[]>(load.seen?.wrong ?? []), [note,setNote] = useState(load.seen?.note ?? ''), [busy,setBusy] = useState(false), svg = useRef<SVGSVGElement>(null), drag = useRef<number | null>(null), color = colorer(load.stops.length > 1 ? 'entrega' : 'artigo',goods,load);
+  const open = async (id: string, url: string, corners?: Pt[]) => { const b = await createImageBitmap(await (await fetch(url)).blob()); setShot({id,url,w:b.width,h:b.height,corners:corners ?? [[.15,.15],[.85,.15],[.85,.85],[.15,.85]].map(([x,y]): Pt => [x * b.width,y * b.height])}); };
+  useEffect(() => { const s = load.seen; if (s?.photoId) getPhoto(s.photoId).then(async u => u ?? await fetchPhoto(s.photoId).catch(() => null)).then(u => { if (u) open(s.photoId,u,s.corners); }).catch(() => {}); },[]); // eslint-disable-line
+  const take = async (f?: File) => { if (!f) return; setBusy(true); try { const url = await shrinkPhoto(f,1600), id = uid() + uid(); await open(id,url); await sendPhoto(load.id,id,url); patchLoad(load.id,l => ({photos:[...l.photos,{id,at:new Date().toISOString()}]})); } catch (e) { toast((e as Error).message || 'Não foi possível abrir a fotografia.'); } setBusy(false); };
+  const lines = useMemo(() => shot ? outlines(seen,shot.corners,box,shot) : [],[shot,seen]), num = new Map(seen.map((s,i) => [s.box.key,i + 1])), flip = (k: string) => setWrong(w => w.includes(k) ? w.filter(x => x !== k) : [...w,k]); // eslint-disable-line
+  const move = (e: Pointer) => { const r = svg.current?.getBoundingClientRect(), i = drag.current; if (i === null || !r || !shot) return; const p: Pt = [Math.max(0,Math.min(shot.w,(e.clientX - r.left) / r.width * shot.w)),Math.max(0,Math.min(shot.h,(e.clientY - r.top) / r.height * shot.h))]; setShot({...shot,corners:shot.corners.map((c,j) => j === i ? p : c)}); };
+  const k = shot ? Math.max(shot.w,shot.h) / 480 : 1, nudge = (i: number, dx: number, dy: number) => setShot({...shot!,corners:shot!.corners.map((c,j): Pt => j === i ? [c[0] + dx,c[1] + dy] : c)});
+  return <Form label="Guardar conferência" onSubmit={() => { if (!shot) return 'Tire a fotografia primeiro.'; if (wrong.length && !note.trim()) return 'Escreva o que está diferente.'; patchLoad(load.id,{seen:{at:new Date().toISOString(),by:person(),photoId:shot.id,wrong,note:note.trim(),corners:shot.corners.map(([x,y]) => [Math.round(x),Math.round(y)])}}); close(); toast(wrong.length ? 'Diferenças registadas.' : 'Carga conferida.'); }}>
+    <p className="paragraph">Fotografe de frente, com as portas abertas e a abertura inteira à vista. Depois leve os pontos aos quatro cantos.</p>{decks.length > 1 && <Segments label="Que caixa" value={String(deck)} onValue={d => setDeck(Number(d) as 0 | 1)} items={[['0','Camião'],['1','Reboque']]}/>}
+    {shot ? <div className="ruler-photo door-photo" style={{aspectRatio:`${shot.w}/${shot.h}`}}><img src={shot.url} alt="Carga vista da porta"/><svg ref={svg} viewBox={`0 0 ${shot.w} ${shot.h}`} onPointerMove={move}>
+        <polygon className="door-edge" points={shot.corners.map(p => p.join()).join(' ')} style={{strokeWidth:2 * k}}/>{lines.map(l => <g key={l.key} className={`door-box${wrong.includes(l.key) ? ' is-wrong' : ''}`} onClick={() => flip(l.key)}><polygon points={l.points.map(p => p.join()).join(' ')} style={{strokeWidth:1.8 * k}}/><circle cx={l.middle[0]} cy={l.middle[1]} r={10 * k}/><text x={l.middle[0]} y={l.middle[1]} dy=".36em" style={{fontSize:12 * k}}>{num.get(l.key)}</text></g>)}
+        {shot.corners.map((c,i) => <g key={i} className="dot is-ref" tabIndex={0} role="button" aria-label={NAMES[i]} onPointerDown={e => { (e.target as Element).setPointerCapture(e.pointerId); drag.current = i; }} onPointerUp={() => { drag.current = null; }} onKeyDown={e => { const s = k * (e.shiftKey ? 10 : 1.5), m: Record<string,[number,number]> = {ArrowLeft:[-s,0],ArrowRight:[s,0],ArrowUp:[0,-s],ArrowDown:[0,s]}; if (m[e.key]) { e.preventDefault(); nudge(i,...m[e.key]); } }}><circle cx={c[0]} cy={c[1]} r={22 * k} fill="transparent"/><circle cx={c[0]} cy={c[1]} r={8 * k}/><circle className="core" cx={c[0]} cy={c[1]} r={2 * k}/></g>)}</svg></div>
+      : <div className="door-draw"><IsoView vehicle={box} boxes={onDeck(placed,deck)} colorOf={color}/></div>}
+    <label className={`btn ${shot ? 'secondary' : 'primary'} photo-btn`}><Icon name="Camera"/>{busy ? 'A abrir…' : shot ? 'Outra fotografia' : 'Fotografar da porta'}<input className="sr-only" type="file" accept="image/*" capture="environment" onChange={e => { take(e.target.files?.[0]); e.target.value = ''; }} data-testid="door-file"/></label>
+    <h3>O que se devia ver</h3><p className="muted">Toque no que não está no sítio.</p><ul className="door-list">{seen.map((s,i) => <li key={s.box.key}><button type="button" aria-pressed={wrong.includes(s.box.key)} onClick={() => flip(s.box.key)}><b>{i + 1}</b><i style={{background:color(s.box)}}/><span><strong>{s.box.name}</strong><small>{dims(s.box)}. {where(s.box,placed,v)}</small></span>{wrong.includes(s.box.key) && <Badge tone="red">Diferente</Badge>}</button></li>)}</ul>
+    <Field label="O que está diferente" value={note} maxLength={200} onChange={e => setNote(e.target.value)}/><p className="field-help">Os contornos ajudam a comparar e podem falhar uns centímetros, conforme a câmara. O programa não reconhece os volumes sozinho.</p></Form>;
+}
+export const openDoor = (id: string) => { const d = getData(), l = d.loads.find(x => x.id === id)!, v = d.vehicles.find(x => x.id === l.vehicleId)!; pop('Conferir pela porta',<DoorPhoto load={l} vehicle={fitted(v,l)}/>,'record-dialog'); };
+export const seenText = (l: Load) => !l.seen ? 'Ainda por conferir' : l.seen.wrong.length ? `${plural(l.seen.wrong.length,'volume diferente','volumes diferentes')}: ${l.seen.note}` : `Igual ao plano${l.seen.by ? `, conferido por ${l.seen.by}` : ''}`;

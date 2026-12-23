@@ -1,6 +1,7 @@
 // Espaço que sobra nas viagens: anúncio para partilhar e, com conta, lista comum às empresas.
 import {useEffect, useState} from 'react';
-import {measure} from '../cargo/pack';
+import {whole} from '../cargo/decks';
+import {fitted} from '../cargo/plan';
 import type {Load} from '../cargo/types';
 import {api, useCloud, type Market} from '../data/cloud';
 import {copy} from '../data/share';
@@ -9,7 +10,7 @@ import {close, confirm, Form, pop, toast} from '../ui/dialogs';
 import {Badge, Btn, dateLabel, Empty, euro, Field, Heading, Icon, IconBtn, kg, m3, Num, Search} from '../ui/kit';
 
 export function OfferForm({load, offer}: {load?: Load; offer?: Offer}) {
-  const {settings,vehicles} = useData(d => d), v = vehicles.find(x => x.id === load?.vehicleId), m = load?.plan && v ? measure(load.plan.placed,v) : null;
+  const {settings,vehicles} = useData(d => d), v = vehicles.find(x => x.id === load?.vehicleId), m = load?.plan && v ? whole(load.plan.placed,fitted(v,load)) : null;
   // Sem carga na volta, o veículo regressa vazio; se a pessoa anunciar a ida, muda os números.
   const [o,setO] = useState<{from: string; to: string; date: string; m3: number | null; kg: number | null; price: number | null; contact: string; note: string}>(offer ?? {from:'',to:'',date:load?.date || today(),m3:v ? Math.floor((m ? m.room - m.volume : v.l * v.w * v.h / 1e6) * .8 * 10) / 10 : null,kg:v ? Math.max(0,Math.floor(v.payload - (m?.weight ?? 0))) : null,price:null,contact:settings[0].contact,note:''}), put = (x: Partial<typeof o>) => setO({...o,...x});
   return <Form label="Publicar anúncio" onSubmit={() => { if (!o.from.trim() || !o.to.trim()) return 'Indique de onde para onde.'; if (!o.contact.trim()) return 'Deixe um contacto.'; save('offers',{id:offer?.id ?? uid(),loadId:load?.id ?? offer?.loadId ?? '',open:true,...o,from:o.from.trim(),to:o.to.trim(),m3:o.m3 ?? 0,kg:o.kg ?? 0,price:o.price ?? 0}); close(); toast('Anúncio guardado.'); }}>

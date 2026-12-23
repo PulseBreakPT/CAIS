@@ -6,8 +6,8 @@ import {FRICTIONS, lashings, TIE} from '../cargo/lashing';
 import {zonesOf} from '../cargo/pack';
 import {BASES, bench, contentOf, layersOf, piecesOf, placedOf, type Built} from '../cargo/pallets';
 import {guidePdf} from '../cargo/pdf';
-import {fitted, goodsMap, TEMP_NAMES, unitsOf} from '../cargo/plan';
-import type {Goods, Load, Stop, Temp, Unit, Vehicle, Zone} from '../cargo/types';
+import {goodsMap, TEMP_NAMES, unitsOf} from '../cargo/plan';
+import type {Goods, Load, Placed, Stop, Temp, Unit, Vehicle, Zone} from '../cargo/types';
 import {getData, patchLoad, save, uid, useData} from '../data/store';
 import {close, Form, pop, toast} from '../ui/dialogs';
 import {Btn, Check, Field, Icon, IconBtn, kg, n0, n1, Num, plural, Select} from '../ui/kit';
@@ -64,8 +64,8 @@ export function LoadZones({load, vehicle}: {load: Load; vehicle: Vehicle}) {
     <p className="paragraph">Só muda esta carga. As zonas habituais do veículo ficam na ficha dele.</p><Zones value={z} l={vehicle.l} onValue={setZ}/><Btn icon="Sparkles" disabled={busy} onClick={auto} data-testid="auto-wall">{busy ? 'A calcular…' : 'Calcular pela mercadoria'}</Btn><p className="field-help">O veículo tem de conseguir manter cada temperatura. Aqui só se arruma o espaço.</p></Form>;
 }
 // Cintas necessárias, com as contas à vista.
-export function Straps({load, vehicle, belts, setBelts}: {load: Load; vehicle: Vehicle; belts: boolean; setBelts: (v: boolean) => void}) {
-  const tie = load.tie ?? TIE, placed = load.plan!.placed, list = useMemo(() => lashings(placed,fitted(vehicle,load),tie),[placed,vehicle,load.zones,tie]), put = (m: Partial<typeof tie>) => patchLoad(load.id,{tie:{...tie,...m}}); // eslint-disable-line
+export function Straps({load, vehicle, placed, belts, setBelts}: {load: Load; vehicle: Vehicle; placed: Placed[]; belts: boolean; setBelts: (v: boolean) => void}) {
+  const tie = load.tie ?? TIE, list = useMemo(() => lashings(placed,vehicle,tie),[placed,vehicle,tie]), put = (m: Partial<typeof tie>) => patchLoad(load.id,{tie:{...tie,...m}}); // eslint-disable-line
   const sum = list.reduce((n,x) => n + x.count,0), mats = list.reduce((n,x) => n + x.mats,0), beyond = !Number.isFinite(sum);
   return <section className="page-section"><div className="section-heading"><h2>Cintas</h2>{list.length > 0 && <Btn icon="Eye" aria-pressed={belts} onClick={() => setBelts(!belts)}>{belts ? 'Esconder' : 'Ver no desenho'}</Btn>}</div>
     {list.length ? <><p className="strap-sum"><b>{beyond ? '—' : sum}</b><span>{beyond ? 'As cintas por cima não chegam. É preciso escorar ou amarrar em diagonal.' : <>{sum === 1 ? 'cinta por cima' : 'cintas por cima'}, com tensão de {n0(tie.stf)} daN em cada{mats < sum && <small>Com tapetes antiderrapantes bastam {n0(mats)}.</small>}</>}</span></p>

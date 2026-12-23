@@ -1,5 +1,5 @@
 // Camião com reboque: duas caixas, um só plano. O que o reboque pesa no engate conta nos eixos do camião.
-import {axleLoad, pack, volume, type PackInput} from './pack';
+import {axleLoad, measure, pack, sequence, volume, type PackInput} from './pack';
 import type {Left, Load, Placed, Style, Unit, Vehicle} from './types';
 
 export const hasTrailer = (v: Vehicle | undefined, load?: Pick<Load,'solo'>) => Boolean(v?.trailer) && !load?.solo;
@@ -12,6 +12,14 @@ export function deckOf(v: Vehicle, deck: 0 | 1, placed: Placed[], load?: Pick<Lo
   if (deck) return t;
   return v.trailer!.centre ? {...v,pull:{x:v.trailer!.hitch,load:axleLoad(onDeck(placed,1),t).front.total}} : v;
 }
+// Ocupação das duas caixas somada, para listas, relatórios e folhas.
+export function whole(placed: Placed[], v: Vehicle) {
+  if (!v.trailer) return measure(placed,v);
+  const a = measure(onDeck(placed,0),v), b = measure(onDeck(placed,1),trailerOf(v)), room = a.room + b.room, volume = a.volume + b.volume, weight = a.weight + b.weight, base = [v.l * v.w,v.trailer.l * v.trailer.w];
+  return {...a,room,volume,weight,volumePct:volume / room * 100,weightPct:weight / (v.payload + v.trailer.payload) * 100,floorPct:(a.floorPct * base[0] + b.floorPct * base[1]) / (base[0] + base[1])};
+}
+// Primeiro enche-se o camião, com o reboque desengatado; depois o reboque.
+export const allSteps = (placed: Placed[], v: Vehicle) => v.trailer ? [...sequence(onDeck(placed,0),v),...sequence(onDeck(placed,1),trailerOf(v))] : sequence(placed,v);
 const tare = (v: Pick<Vehicle,'front' | 'rear'>) => v.front.tare + v.rear.tare;
 // Peso do conjunto, carregado. null quando não se sabe a tara ou o limite.
 export function trainOf(v: Vehicle, placed: Placed[]) { return v.train && v.trailer && tare(v) ? {total:tare(v) + tare(v.trailer) + placed.reduce((s,b) => s + b.weight,0),max:v.train} : null; }

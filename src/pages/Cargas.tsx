@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {matches, newLoad, save, today, useData} from '../data/store';
-import {measure} from '../cargo/pack';
+import {whole} from '../cargo/decks';
+import {fitted} from '../cargo/plan';
 import type {Load, LoadState} from '../cargo/types';
 import {go} from '../data/router';
 import {pop} from '../ui/dialogs';
@@ -10,10 +11,10 @@ import {STATES, Thumb, unitCount, usePending} from './shared';
 
 export const createLoad = () => { const l = newLoad(); save('loads',l); go('carga-' + l.id); };
 export function LoadRow({load}: {load: Load}) {
-  const vehicle = useData(d => d.vehicles.find(v => v.id === load.vehicleId)), m = load.plan && vehicle ? measure(load.plan.placed,vehicle) : null, out = load.plan?.left.length ?? 0, s = STATES[load.state], late = load.date < today() && (load.state === 'prep' || load.state === 'ready');
+  const vehicle = useData(d => d.vehicles.find(v => v.id === load.vehicleId)), m = load.plan && vehicle ? whole(load.plan.placed,fitted(vehicle,load)) : null, out = load.plan?.left.length ?? 0, s = STATES[load.state], late = load.date < today() && (load.state === 'prep' || load.state === 'ready');
   return <a className="load-row" href={'#carga-' + load.id} data-testid={'load-' + load.id}><Thumb load={load} vehicle={vehicle}/>
     <span className="load-name"><small>{load.number}</small><strong>{load.name || (vehicle?.name ?? 'Carga sem nome')}</strong><small>{vehicle?.name ?? 'Sem veículo'}{load.driver && ` · ${load.driver}`}</small></span>
-    <span className="load-when"><strong className={late ? 'is-late' : ''}>{dateLabel(load.date)}</strong><small>{plural(load.stops.length,'entrega','entregas')}, {plural(unitCount(load),'volume','volumes')}</small></span>
+    <span className="load-when"><strong className={late ? 'is-late' : ''}>{dateLabel(load.date)}</strong><small>{load.routineId && 'Volta fixa, '}{plural(load.stops.length,'entrega','entregas')}, {plural(unitCount(load),'volume','volumes')}</small></span>
     <span className="load-fill">{m ? <><b>{n0(m.volumePct)}<small>%</small></b><i><u style={{width:Math.min(100,m.volumePct) + '%'}}/></i><small>{out ? <em>{plural(out,'volume de fora','volumes de fora')}</em> : `${n0(m.weight)} kg`}</small></> : <small>{load.lines.length ? 'A calcular…' : 'Vazia'}</small>}</span>
     <Badge tone={s.tone}>{s.title}</Badge><Icon name="ChevronRight" size={18}/></a>;
 }

@@ -30,7 +30,7 @@ function Camera({vehicle:v, view, turn, free}: {vehicle: Vehicle; view: View; tu
   },[camera,gl,invalidate]);
   useEffect(() => { if (controls.current) controls.current.enabled = free; },[free]);
   useEffect(() => {
-    const cab = v.body === 'semi' ? 2.2 : 1.8, cam = camera as THREE.PerspectiveCamera, L = v.l * M, W = v.w * M, H = v.h * M, floor = floorOf(v), ratio = size.width / size.height;
+    const cab = v.body === 'semi' ? 2.2 : v.body === 'trailer' ? 1.3 : 1.8, cam = camera as THREE.PerspectiveCamera, L = v.l * M, W = v.w * M, H = v.h * M, floor = floorOf(v), ratio = size.width / size.height;
     const t = new THREE.Vector3(view === 'tras' ? 0 : -cab * .42,view === 'livre' ? (floor + H) * .46 : floor + H * .42,0), half = Math.tan(cam.fov * Math.PI / 360);
     // Distância a que uma largura e uma altura ficam inteiras no ecrã.
     const fit = (wide: number, high: number) => Math.max(high / 2 / half,wide / 2 / half / ratio) * 1.12;
