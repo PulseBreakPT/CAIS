@@ -3,11 +3,11 @@ import {useEffect, useState} from 'react';
 import {outside, spotKey, type Roads} from '../cargo/roads';
 import type {Spot} from '../cargo/route';
 import type {Vehicle} from '../cargo/types';
-import {api, useCloud} from './cloud';
+import {api, isIn, useCloud} from './cloud';
 
 export interface RoadState { on: boolean; limits: boolean }
 let state: RoadState | null = null;
-export async function roadState(): Promise<RoadState> { try { state ??= await api<RoadState>('/roads'); } catch { return {on:false,limits:false}; } return state; }
+export async function roadState(): Promise<RoadState> { if (!isIn()) return {on:false,limits:false}; try { state ??= await api<RoadState>('/roads'); } catch { return {on:false,limits:false}; } return state; }
 const kept = new Map<string,Roads>();
 export async function roadsFor(spots: (Spot | null)[], vehicles: {v: Vehicle; hazmat: boolean}[]): Promise<Record<string,Roads> | undefined> {
   const list = [...new Map(spots.filter(s => s !== null).map(s => [spotKey(s),s])).values()];

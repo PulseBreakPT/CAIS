@@ -44,6 +44,8 @@ export function App() {
   useEffect(() => { if (name === 'convite' && cloud.mode === 'guest') { pop('Juntar-me à empresa',<Access mode="join" code={arg}/>); history.replaceState(null,'','#definicoes'); } else if (name === 'convite' && cloud.mode === 'device') toast('Este convite precisa do servidor da empresa.'); },[name,arg,cloud.mode]);
   const page = name === 'carga' ? 'cargas' : name === 'receber' ? 'dia' : NAV.some(n => n[0] === name) || name === 'definicoes' ? name : home, title = page === 'definicoes' ? 'Definições' : NAV.find(n => n[0] === page)![1];
   useEffect(() => { document.title = `${name === 'ver' ? 'Plano de carga' : title} · Cais Carga`; },[title,name]);
+  // Em ecrãs estreitos o separador aberto pode ficar escondido.
+  useEffect(() => { document.querySelector('.flow-tabs [aria-pressed=true]')?.scrollIntoView({inline:'center',block:'nearest'}); },[hash]);
   const flip = () => { const t = theme === 'dark' ? 'light' : 'dark'; setTheme(t); showTheme(t); };
   const isPublic = name === 'ver' || name === 'lista';
   if (name === 'motorista' && arg) return <><Motorista key={arg} id={arg}/><DialogHost/></>;

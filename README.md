@@ -15,6 +15,13 @@ Gestão de mercadoria e planos de carga em 3D. Escolhe-se o veículo, indica-se 
 - **Motorista:** uma paragem de cada vez, com o que tirar e onde está, recolhas, problemas, paletes trocadas, assinatura e fotografia.
 - **Armazém:** lista de recolha pela ordem de carregar ou por corredor, contagem com a câmara, movimentos com autor e paletes por devolver.
 - **Carga:** paletes montadas camada a camada, tubos, rolos e peças em L, divisórias e frio, recolhas a meio da rota, número de cintas (atrito, EN 12195-1:2010) e volume em tamanho real pela câmara nos telemóveis compatíveis.
+- **Acompanhar:** onde vai cada volta segundo o que o motorista marcou (não usa GPS), a que horas chega à seguinte e quem falha a hora. Refaz a volta com um atraso, uma avaria ou uma entrega urgente, e diz quem avisar.
+- **Voltas fixas e locais:** o que se repete cria-se sozinho, saltando feriados nacionais. Cada local guarda portão, comprimento e peso máximos, cais, andar, código e espera medida.
+- **Matérias perigosas (ADR):** número ONU, classe, categoria, pontos e misturas proibidas. É uma ajuda: o conselheiro de segurança confirma com a edição em vigor.
+- **Camião com reboque:** duas caixas planeadas juntas, com pesos por eixo e peso do conjunto.
+- **Comparar e conferir:** três arrumações lado a lado (mais cheia, mais fácil de descarregar, mais estável), fotografia da porta com os contornos do plano por cima, e carregamento por voz.
+- **Portas, lotes e verificações:** agenda das portas do cais, lotes que saem pela validade, verificação do veículo antes de sair (um problema grave trava a saída) e despesas com consumo medido.
+- **Funções:** administração, planeamento, armazém e motorista. Cada pessoa vê e muda só o que é do seu trabalho, também no servidor.
 - **Frota e relatórios:** prazos de documentos e revisões, motoristas, ocupação, custo por entrega, veículos pouco usados e previsto contra real.
 - **Guias de transporte:** a aplicação não as emite. Prepara os dados para o programa certificado e guarda o número e o código da AT.
 - **Sem rede:** depois da primeira visita abre sem ligação (em `https` ou `localhost`), e o que se fizer segue quando a rede voltar.
@@ -42,8 +49,23 @@ Sem `DATABASE_URL`, o servidor guarda numa base local na pasta `data`. Com ela, 
 | `DATA_DIR` | Pasta da base local (por omissão, `./data`) |
 | `PORT` | Porta (por omissão, 8080) |
 | `TRUST_PROXY` | `1` quando há um proxy à frente, para limitar tentativas por endereço |
+| `CAIS_SECRET` | Segredo com 16 ou mais caracteres, para cifrar a chave do WoobzY |
+| `ROADS_KIND`, `ROADS_URL`, `ROADS_KEY` | Serviço de estradas (abaixo) |
 
 Para alojar no Render, `render.yaml` cria o serviço e a base de dados. Alojada só como ficheiros (pasta `dist`), a aplicação funciona na mesma, sem contas.
+
+### Distâncias por estrada
+
+Sem serviço, as distâncias são estimadas a partir da linha reta e a aplicação diz isso. Com um serviço de mapas, o servidor pede distâncias e tempos por estrada e guarda-os 60 dias.
+
+- `ROADS_KIND=valhalla` e `ROADS_URL` com o endereço do seu [Valhalla](https://valhalla.github.io/valhalla/). É o recomendado: recebe a altura, a largura, o comprimento e o peso do veículo, e evita o que o mapa indica que não passa.
+- `ROADS_KIND=ors` e `ROADS_KEY` com a chave do [openrouteservice](https://openrouteservice.org/). Usa o perfil de pesados, mas a tabela de distâncias não recebe as medidas do veículo.
+
+São enviadas as coordenadas das paragens e as medidas do veículo, nunca nomes. Os tempos não contam com o trânsito e os limites só existem onde estão no mapa: a sinalização na estrada manda sempre.
+
+### Resposta ao WoobzY
+
+Quando uma encomenda vinda do WoobzY sai, é entregue ou falha, o Cais Carga atualiza-a lá, com nome, assinatura e fotografia. Em Definições, Resposta ao WoobzY, cola-se o endereço e uma chave criada no WoobzY com essa permissão. Sem rede, os avisos esperam e seguem depois. Os dois têm de estar alojados em endereços `https`.
 
 ## API
 

@@ -18,3 +18,13 @@ services:
         fromDatabase:
           name: cais-carga-db
           property: connectionString
+      # Cifra a chave do WoobzY. Mudar este valor obriga a voltar a ligar.
+      - key: CAIS_SECRET
+        generateValue: true
+      # Serviço de estradas, opcional: ver README.
+      - key: ROADS_KIND
+        sync: false
+      - key: ROADS_URL
+        sync: false
+      - key: ROADS_KEY
+        sync: false

@@ -8,6 +8,7 @@ export interface Cloud { mode: 'checking' | 'device' | 'guest' | 'in'; me: Me | 
 let cloud: Cloud = {mode:'checking',me:null,pending:0,error:'',offline:false,ready:false}, timer = 0, since = 0, running = false;
 const watchers = new Set<() => void>(), set = (next: Partial<Cloud>) => { cloud = {...cloud,...next}; watchers.forEach(w => w()); };
 export const useCloud = () => useSyncExternalStore(run => { watchers.add(run); return () => { watchers.delete(run); }; },() => cloud);
+export const isIn = () => cloud.mode === 'in';
 class NoNet extends Error {}
 export async function api<T>(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
   let answer: Response;

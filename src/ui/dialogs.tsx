@@ -8,6 +8,8 @@ const watchers = new Set<() => void>(), tell = () => watchers.forEach(w => w());
 const use = <T,>(get: () => T) => useSyncExternalStore(run => { watchers.add(run); return () => { watchers.delete(run); }; },get);
 export const pop = (title: string, body: ReactNode, look = '') => { open = {id:++serial,title,body,look}; tell(); };
 export const close = () => { open = null; tell(); };
+// Ao mudar de página, o diálogo fecha. Fica fora dos componentes: o modo motorista tem a sua própria moldura.
+window.addEventListener('hashchange',close);
 export const toast = (text: string) => { note = text; tell(); clearTimeout(timer); timer = window.setTimeout(() => { note = ''; tell(); },4200); };
 export function confirm({title, text, label, tone, run}: {title: string; text: string; label: string; tone?: 'danger'; run: () => void}) {
   pop(title,<><p className="paragraph">{text}</p><div className="actions"><Btn onClick={close}>Voltar</Btn><Btn look="primary" tone={tone} data-testid="confirm" onClick={() => { close(); run(); }}>{label}</Btn></div></>);
@@ -29,7 +31,6 @@ export function DialogHost() {
     if (now) { if (!d.open) { from.current = document.activeElement as HTMLElement; d.showModal(); } d.scrollTop = 0; }
     else if (d.open) { d.close(); if (from.current?.isConnected) from.current.focus({preventScroll:true}); }
   },[now?.id]); // eslint-disable-line
-  useEffect(() => { const leave = () => close(); window.addEventListener('hashchange',leave); return () => window.removeEventListener('hashchange',leave); },[]);
   const leave = () => dirty.current ? setAsking(true) : close();
   return <>
     <dialog ref={ref} className={now?.look} aria-labelledby="modal-title" onCancel={e => { e.preventDefault(); asking ? setAsking(false) : leave(); }}

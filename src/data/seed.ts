@@ -28,7 +28,7 @@ export const vehicleSeed = (): Vehicle[] => [
   v('v5','Camião de 7,5 t','truck',610,245,240,2900,17,[-80,2700,3500],[370,1900,5200]),
   v('v6','Camião de 12 t','truck',720,245,250,5600,21,[-90,3600,4800],[440,2800,8500]),
   v('v7','Camião de lona de 19 t','truck',900,248,265,9800,25,[-90,5200,7500],[500,4000,11500],{door:'side'}),
-  v('v9','Camião de 18 t com reboque','truck',740,248,255,9000,29,[-90,5000,7500],[480,3600,11500],{train:40000,trailer:{plate:'',l:780,w:248,h:255,payload:13500,doorW:0,doorH:0,front:{x:120,tare:2100,max:9000},rear:{x:640,tare:2100,max:9000},centre:false,hitch:1000}}),
+  v('v9','Camião de 18 t','truck',740,248,255,9000,29,[-90,5000,7500],[480,3600,11500],{train:40000,trailer:{plate:'',l:780,w:248,h:255,payload:13500,doorW:0,doorH:0,front:{x:120,tare:2100,max:9000},rear:{x:640,tare:2100,max:9000},centre:false,hitch:1000}}),
   v('v8','Semirreboque','semi',1360,248,270,24000,31,[165,1500,16500],[935,5500,24000])
 ];
 export function goodsSeed(): Goods[] {

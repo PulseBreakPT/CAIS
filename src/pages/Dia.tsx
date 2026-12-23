@@ -7,6 +7,7 @@ import {adrOf} from '../cargo/adr';
 import {goodsMap} from '../cargo/plan';
 import {measured} from '../cargo/spend';
 import {roadsFor, roadState, type RoadState} from '../data/roads';
+import {useCloud} from '../data/cloud';
 import {Routines} from './Fixas';
 import {Places} from './Locais';
 import {readSpot, type Spot} from '../cargo/route';
@@ -50,8 +51,8 @@ function RouteMap({trips, orders, depot}: {trips: DayTrip[]; orders: Map<string,
   </svg>;
 }
 function Plan() {
-  const {orders,vehicles,goods,loads,drivers,settings,places,expenses} = useData(d => d), s = settings[0], [date,setDate] = useState(today()), [skip,setSkip] = useState<string[]>([]), [off,setOff] = useState<Record<string,boolean>>({}), [trips,setTrips] = useState(2), [start,setStart] = useState(s.dayStart), [end,setEnd] = useState(s.dayEnd), [busy,setBusy] = useState(false), [plan,setPlan] = useState<{key: string; day: DayPlan} | null>(null), [who,setWho] = useState<Record<number,string>>({}), [net,setNet] = useState<RoadState | null>(null);
-  useEffect(() => { roadState().then(setNet); },[]);
+  const {orders,vehicles,goods,loads,drivers,settings,places,expenses} = useData(d => d), s = settings[0], [date,setDate] = useState(today()), [skip,setSkip] = useState<string[]>([]), [off,setOff] = useState<Record<string,boolean>>({}), [trips,setTrips] = useState(2), [start,setStart] = useState(s.dayStart), [end,setEnd] = useState(s.dayEnd), [busy,setBusy] = useState(false), [plan,setPlan] = useState<{key: string; day: DayPlan} | null>(null), [who,setWho] = useState<Record<number,string>>({}), [net,setNet] = useState<RoadState | null>(null), cloud = useCloud();
+  useEffect(() => { roadState().then(setNet); },[cloud.mode]);
   const map = useMemo(() => new Map(orders.map(o => [o.id,o])),[orders]), depot = s.lat !== null && s.lon !== null ? {lat:s.lat,lon:s.lon} : null, pace = useMemo(() => learn(loads),[loads]);
   const mine = orders.filter(o => o.date === date || o.date < date && date === today() && orderState(o,loads) === 'open').sort((a,b) => a.number.localeCompare(b.number)), open = mine.filter(o => orderState(o,loads) === 'open'), asked = open.filter(o => !skip.includes(o.id));
   const taken = (id: string) => loads.some(l => l.vehicleId === id && l.date === date && l.state !== 'done'), late = (id: string) => { const v = vehicles.find(x => x.id === id)!; return lateOn(v.papers,date,v.odo); };
