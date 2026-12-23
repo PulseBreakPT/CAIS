@@ -34,3 +34,12 @@ test('pedidos de fora: usa o catálogo, cria o que falta e recusa o que está ma
   expect(got.goods).toHaveLength(1); expect(got.rough).toBe(1);
   expect(() => readOrders({number:'1',customer:'X',items:[{name:'a',quantity:1.5}]},catalog,id,'')).toThrow('inteiro'); expect(() => readOrders({customer:'X'},catalog,id,'')).toThrow('number'); expect(() => readOrders(null,catalog,id,'')).toThrow();
 });
+test('entrega falhada: a mercadoria volta e a entrega fica outra vez por planear',() => {
+  s.replace(s.blank());
+  const order = {id:'o1',number:'E1',name:'Loja',phone:'',address:'',date:'2026-05-04',from:'',to:'',service:null,note:'',lines:[],loadId:'y',source:''};
+  const proof = {at:'',by:'',signature:'',photos:[],note:'Fechado',issues:[]};
+  const load = s.newLoad({id:'y',stops:[{id:'s',name:'Loja',address:'',orderId:'o1',proof}]});
+  s.save('orders',order); s.save('loads',load); expect(s.orderState(s.getData().orders[0],s.getData().loads)).toBe('planned');
+  s.moveLoad(load,'out'); s.moveLoad(s.getData().loads.find(l => l.id === 'y')!,'done');
+  expect(s.orderState(s.getData().orders[0],s.getData().loads)).toBe('open');
+});

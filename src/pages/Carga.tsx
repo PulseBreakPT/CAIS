@@ -59,7 +59,7 @@ export function Carga({id}: {id: string}) {
     window.addEventListener('keydown',run);
     return () => window.removeEventListener('keydown',run);
   }); // eslint-disable-line
-  if (!load) return <main id="main"><Heading title="Carga não encontrada"/><Empty icon="Package" title="Esta carga já não existe" text="Pode ter sido eliminada noutro aparelho."><Btn onClick={() => go('cargas')}>Ver cargas</Btn></Empty></main>;
+  if (!load) return <main id="main"><Heading title="Carga não encontrada" scene="entregas"/><Empty icon="Package" title="Esta carga já não existe" text="Pode ter sido eliminada noutro aparelho."><Btn onClick={() => go('cargas')}>Ver cargas</Btn></Empty></main>;
   const open = isOpen(load), total = unitCount(load), state = STATES[load.state], out = load.plan?.left.length ?? 0;
   const advance = (to: LoadState, label: string) => {
     if (to === 'out') { const uncoded = load.stops.some(s => !s.guide?.code) && load.stops.some(s => s.guide?.number), short = goods.map(g => ({g,n:order.filter(b => b.goodsId === g.id).length})).filter(x => x.n > x.g.stock); return confirm({title:'Marcar como a caminho?',text:`Saem ${plural(order.length,'volume','volumes')} do armazém.${out ? ` Ficam ${plural(out,'volume','volumes')} por levar.` : ''}${short.length ? ` O stock fica negativo em ${short.map(x => x.g.name).join(', ')}.` : ''}${uncoded ? ' Há guias sem código da AT.' : ''}`,label,run:() => moveLoad(load,to)}); }

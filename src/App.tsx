@@ -38,7 +38,7 @@ export function App() {
   const hash = useHash(), [name,...rest] = hash.split('-'), arg = rest.join('-'), cloud = useCloud(), company = useData(d => d.settings[0]?.company), [slim,setSlim] = useState(() => { try { return localStorage.getItem('cais-carga.menu') === '1'; } catch { return false; } }), [theme,showTheme] = useState(document.documentElement.dataset.theme), [large,setLarge] = useState(document.documentElement.dataset.textSize === 'large');
   useEffect(() => { const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); find(); } }; window.addEventListener('keydown',key); return () => window.removeEventListener('keydown',key); },[]);
   useEffect(() => { if (name === 'convite' && cloud.mode === 'guest') { pop('Juntar-me à empresa',<Access mode="join" code={arg}/>); history.replaceState(null,'','#definicoes'); } else if (name === 'convite' && cloud.mode === 'device') toast('Este convite precisa do servidor da empresa.'); },[name,arg,cloud.mode]);
-  const page = name === 'carga' ? 'cargas' : NAV.some(n => n[0] === name) || name === 'definicoes' ? name : 'painel', title = page === 'definicoes' ? 'Definições' : NAV.find(n => n[0] === page)![1];
+  const page = name === 'carga' ? 'cargas' : name === 'receber' ? 'dia' : NAV.some(n => n[0] === name) || name === 'definicoes' ? name : 'painel', title = page === 'definicoes' ? 'Definições' : NAV.find(n => n[0] === page)![1];
   useEffect(() => { document.title = `${name === 'ver' ? 'Plano de carga' : title} · Cais Carga`; },[title,name]);
   const flip = () => { const t = theme === 'dark' ? 'light' : 'dark'; setTheme(t); showTheme(t); };
   const isPublic = name === 'ver' || name === 'lista';

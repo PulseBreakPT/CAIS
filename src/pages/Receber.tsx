@@ -9,7 +9,7 @@ import {Badge, Btn, dateLabel, Empty, Heading, plural} from '../ui/kit';
 const read = (code: string) => { const s = atob(code.replace(/-/g,'+').replace(/_/g,'/')); return JSON.parse(new TextDecoder().decode(Uint8Array.from(s,c => c.charCodeAt(0)))) as unknown; };
 export function Receber({code}: {code: string}) {
   const got = useMemo(() => { try { return {...readOrders(read(code),getData().goods,uid,today()),error:''}; } catch (e) { return {orders:[],goods:[],rough:0,error:e instanceof SyntaxError || e instanceof DOMException ? 'A ligação veio incompleta. Envie outra vez a partir do outro programa.' : (e as Error).message}; } },[code]);
-  if (got.error) return <main id="main"><Heading title="Receber entregas"/><Empty icon="TriangleAlert" title="Não foi possível ler as entregas" text={got.error}><Btn onClick={() => go('dia')}>Ir para o dia</Btn></Empty></main>;
+  if (got.error) return <main id="main"><Heading title="Receber entregas" scene="entregas"/><Empty icon="TriangleAlert" title="Não foi possível ler as entregas" text={got.error}><Btn onClick={() => go('dia')}>Ir para o dia</Btn></Empty></main>;
   const {orders,loads,goods} = getData(), names = new Map([...goods,...got.goods].map(g => [g.id,g])), before = (id: string) => orders.find(o => o.id === id), locked = (id: string) => { const o = before(id); return Boolean(o && orderState(o,loads) !== 'open'); }, fresh = got.orders.filter(o => !locked(o.id));
   const accept = () => {
     const used = new Set(fresh.flatMap(o => o.lines.map(l => l.goodsId))); got.goods.filter(g => used.has(g.id)).forEach(g => save('goods',g));
