@@ -3,20 +3,20 @@ import {useSyncExternalStore} from 'react';
 import {fold} from '../cargo/importer';
 import {allocate} from '../cargo/lots';
 import {contentOf} from '../cargo/pallets';
-import type {Check, Driver, Expense, Goods, Load, LoadState, Lot, Move, Order, Place, Routine, Slot, Swap, Vehicle} from '../cargo/types';
+import type {Carrier, Check, Claim, Driver, Expense, Goods, Layout, Load, LoadState, Lot, Move, Order, Place, Receipt, Routine, Slot, Swap, Vehicle} from '../cargo/types';
 import {DEPOT_SEED, seed} from './seed';
 
 export interface Offer { id: string; loadId: string; from: string; to: string; date: string; m3: number; kg: number; price: number; contact: string; note: string; open: boolean }
-export interface Settings { id: 'main'; company: string; contact: string; depot: string; lat: number | null; lon: number | null; fuelPrice: number; kmCost: number; base: number; m3: number; km: number; floor: number; vat: number; nif: string; hour: number; dayStart: string; dayEnd: string; doors: Door[]; mustCheck: boolean }
+export interface Settings { id: 'main'; company: string; contact: string; depot: string; lat: number | null; lon: number | null; fuelPrice: number; kmCost: number; base: number; m3: number; km: number; floor: number; vat: number; nif: string; hour: number; dayStart: string; dayEnd: string; doors: Door[]; mustCheck: boolean; layout?: Layout | null; ready?: boolean }
 export interface Door { id: string; name: string }
-export interface Data { vehicles: Vehicle[]; goods: Goods[]; loads: Load[]; offers: Offer[]; settings: Settings[]; drivers: Driver[]; orders: Order[]; moves: Move[]; swaps: Swap[]; places: Place[]; routines: Routine[]; slots: Slot[]; lots: Lot[]; checks: Check[]; expenses: Expense[] }
+export interface Data { vehicles: Vehicle[]; goods: Goods[]; loads: Load[]; offers: Offer[]; settings: Settings[]; drivers: Driver[]; orders: Order[]; moves: Move[]; swaps: Swap[]; places: Place[]; routines: Routine[]; slots: Slot[]; lots: Lot[]; checks: Check[]; expenses: Expense[]; carriers: Carrier[]; receipts: Receipt[]; claims: Claim[] }
 export type Kind = keyof Data;
 export type Item<K extends Kind> = Data[K][number];
-export const KINDS: Kind[] = ['vehicles','goods','loads','offers','settings','drivers','orders','moves','swaps','places','routines','slots','lots','checks','expenses'];
+export const KINDS: Kind[] = ['vehicles','goods','loads','offers','settings','drivers','orders','moves','swaps','places','routines','slots','lots','checks','expenses','carriers','receipts','claims'];
 const KEY = 'cais-carga.v1';
 export const today = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Lisbon'}).format(new Date());
 export const SETTINGS: Settings = {id:'main',company:'',contact:'',depot:'',lat:null,lon:null,fuelPrice:1.6,kmCost:.18,base:90,m3:14,km:.9,floor:20,vat:23,nif:'',hour:14,dayStart:'08:00',dayEnd:'18:00',doors:[],mustCheck:true};
-const none = {drivers:[],orders:[],moves:[],swaps:[],places:[],routines:[],slots:[],lots:[],checks:[],expenses:[]};
+const none = {drivers:[],orders:[],moves:[],swaps:[],places:[],routines:[],slots:[],lots:[],checks:[],expenses:[],carriers:[],receipts:[],claims:[]};
 const fresh = (): Data => ({...none,...seed(today()),offers:[],settings:[{...SETTINGS,...DEPOT_SEED}]});
 export const blank = (): Data => ({...none,vehicles:seed(today()).vehicles,goods:[],loads:[],offers:[],settings:[{...SETTINGS}]});
 // Completa registos de versões anteriores ou de ficheiros editados à mão.
@@ -25,18 +25,22 @@ export function normal(raw: Partial<Data>): Data {
   return {
     vehicles:raw.vehicles,goods:raw.goods.map(g => ({...g,family:g.family ?? 'geral'})),
     loads:raw.loads.map(l => ({...l,aside:l.aside ?? [],loaded:l.loaded ?? [],photos:l.photos ?? [],dispatched:l.dispatched ?? {},km:l.km ?? 0,before:l.before ?? 0})),
-    offers:raw.offers ?? [],drivers:raw.drivers ?? [],orders:raw.orders ?? [],moves:raw.moves ?? [],swaps:raw.swaps ?? [],places:raw.places ?? [],routines:raw.routines ?? [],slots:raw.slots ?? [],lots:raw.lots ?? [],checks:raw.checks ?? [],expenses:raw.expenses ?? [],settings:[{...SETTINGS,...raw.settings?.[0]}]
+    offers:raw.offers ?? [],drivers:raw.drivers ?? [],orders:raw.orders ?? [],moves:raw.moves ?? [],swaps:raw.swaps ?? [],places:raw.places ?? [],routines:raw.routines ?? [],slots:raw.slots ?? [],lots:raw.lots ?? [],checks:raw.checks ?? [],expenses:raw.expenses ?? [],carriers:raw.carriers ?? [],receipts:raw.receipts ?? [],claims:raw.claims ?? [],settings:[{...SETTINGS,...raw.settings?.[0]}]
   };
 }
 let kept = true;
+// fresca = nunca se usou neste aparelho: abre no arranque guiado.
+let untouched = false;
+export const isFresh = () => untouched;
 function read(): Data {
   try { const text = localStorage.getItem(KEY); if (text) return normal(JSON.parse(text)); } catch { /* começa de novo */ }
-  return fresh();
+  untouched = true; return fresh();
 }
 let data = read(), timer = 0;
 const watchers = new Set<() => void>(), listeners = new Set<(kind: Kind, id: string) => void>();
 export const onChange = (run: (kind: Kind, id: string) => void) => { listeners.add(run); return () => { listeners.delete(run); }; };
 function publish(next: Data) {
+  untouched = false;
   data = next; watchers.forEach(w => w());
   clearTimeout(timer); timer = window.setTimeout(flush,150);
 }
@@ -122,7 +126,7 @@ export function moveLoad(asked: Load, state: LoadState, more: Partial<Load> = {}
   save('loads',{...load,state,dispatched,returned,lots:lots?.length ? lots : undefined,...(gone ? {left:load.left ?? now} : {left:undefined}),...(state === 'done' ? {back:load.back ?? now} : {back:undefined})});
 }
 export type OrderState = 'open' | 'planned' | 'out' | 'done';
-export function orderState(o: Order, loads: Load[]): OrderState { const l = o.loadId && loads.find(x => x.id === o.loadId); return !l ? 'open' : l.state === 'done' ? 'done' : l.state === 'out' ? 'out' : 'planned'; }
+export function orderState(o: Order, loads: Load[]): OrderState { if (o.ship) return o.ship.done ? 'done' : 'out'; const l = o.loadId && loads.find(x => x.id === o.loadId); return !l ? 'open' : l.state === 'done' ? 'done' : l.state === 'out' ? 'out' : 'planned'; }
 export const findGoods = (code: string) => data.goods.find(g => g.code && g.code === code);
 export const matches = (text: string, ...parts: (string | undefined)[]) => { const all = fold(parts.join(' ')); return fold(text).split(/\s+/).every(w => all.includes(w)); };
 export {fold};

@@ -1,5 +1,5 @@
 // O dia inteiro: que entregas vão em cada veículo, por que ordem e a que horas.
-import {roadMinutes, stopMinutes, toMin, type Pace} from './clock';
+import {roadMinutes, roadRate, stopMinutes, stopRate, toMin, type Pace} from './clock';
 import {tripCost} from './costs';
 import {adrOf, LIMIT} from './adr';
 import {packBoth} from './decks';
@@ -17,7 +17,8 @@ export interface DayPlan { trips: DayTrip[]; out: {orderId: string; reason: stri
 const GUESS = 12, RELOAD = 30, STEER = 270, REST = 45; // sem coordenadas contam-se 12 km; 45 min de pausa a cada 4 h 30 nos pesados
 interface Job { o: Order; spot: Spot | null; out: number; back: number; outVol: number; backVol: number; units: number; from: number; to: number; place?: Place; adr: number }
 interface Trip { v: Vehicle; jobs: Job[] }
-export const isHeavy = (v: Vehicle) => Boolean(v.trailer) || v.front.max + v.rear.max > 3700 || v.payload > 1600;
+// Acima de 3500 kg de peso bruto, reboque incluído. A soma dos máximos dos eixos é sempre maior do que o peso bruto, por isso conta-se vazio mais carga.
+export const isHeavy = (v: Vehicle) => { const empty = v.front.tare + v.rear.tare, tow = v.trailer ? v.trailer.front.tare + v.trailer.rear.tare + v.trailer.payload : 0; return empty ? empty + v.payload + tow > 3500 : v.payload + tow > 1600; };
 
 export function planDay(x: DayInput, budget = Math.min(15000,3000 + x.orders.length * 200)): DayPlan {
   const started = performance.now(), map = new Map(x.goods.map(g => [g.id,g])), day0 = toMin(x.start) ?? 480, day1 = toMin(x.end) ?? 1080;
@@ -42,14 +43,14 @@ export function planDay(x: DayInput, budget = Math.min(15000,3000 + x.orders.len
     let at: Spot | null = x.depot, total = 0, wheel = 0, pause = 0;
     const first = leg(t.v,at,t.jobs[0].spot);
     if (!first) return null;
-    const start = Math.max(ready,Math.min(t.jobs[0].from - first.min * x.pace.road,day1));
+    const start = Math.max(ready,Math.min(t.jobs[0].from - first.min * roadRate(x.pace,t.jobs[0].from - first.min),day1));
     let now = start;
-    const drive = (d: {km: number; min: number}) => { const m = d.min * x.pace.road; if (heavy && wheel + m > STEER) { now += REST; pause += REST; wheel = 0; } wheel += m; now += m; total += d.km; return d.min; };
+    const drive = (d: {km: number; min: number}) => { const m = d.min * roadRate(x.pace,now); if (heavy && wheel + m > STEER) { now += REST; pause += REST; wheel = 0; } wheel += m; now += m; total += d.km; return d.min; };
     for (const j of t.jobs) {
       const d = leg(t.v,at,j.spot); if (!d) return null;
       const base = drive(d), eta = Math.max(now,j.from);
       if (now > j.to + .5) return null;
-      stops.push({orderId:j.o.id,km:d.km,drive:Math.round(base),service:Math.round(service(j)),eta,wait:eta - now,leave:eta + service(j) * x.pace.stop});
+      stops.push({orderId:j.o.id,km:d.km,drive:Math.round(base),service:Math.round(service(j)),eta,wait:eta - now,leave:eta + service(j) * stopRate(x.pace,j.units)});
       now = stops.at(-1)!.leave; at = j.spot;
     }
     const home = leg(t.v,at,x.depot); if (!home) return null;

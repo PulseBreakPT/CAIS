@@ -172,7 +172,8 @@ const late = (u: Unit) => u.maxTop === 0 ? 2 : u.maxTop !== null && u.maxTop < u
 
 // Famílias que não podem ir no mesmo veículo.
 export const APART: [Family, Family][] = [['alimentos','quimicos']];
-const quarrel = (a: Unit, b: Unit): 'mix' | 'adr' | null => APART.some(([f,g]) => a.family === f && b.family === g || a.family === g && b.family === f) ? 'mix' : clash(a,b) ? 'adr' : null;
+export const apart = (a?: Family, b?: Family) => APART.some(([f,g]) => a === f && b === g || a === g && b === f);
+const quarrel = (a: Unit, b: Unit): 'mix' | 'adr' | null => apart(a.family,b.family) ? 'mix' : clash(a,b) ? 'adr' : null;
 // Fica quem já está carregado; depois, quem ocupa mais. O resto só entra se se der com todos os que ficaram.
 function separate(units: Unit[], fixed: Placed[]) {
   const out = new Map<Unit,Reason>(), groups = new Map<string,Unit[]>(), name = (u: Unit) => u.family + '|' + (u.adr ? [u.adr.un,u.adr.label,u.adr.sub.join(),u.adr.lq ? 1 : 0].join('/') : '');

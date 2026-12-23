@@ -19,7 +19,7 @@ export function sight(a: Actor, rows: Rec[]): (kind: string, d: Any) => Any | nu
     if (kind === 'settings') return zero(d);
     if (kind === 'drivers') return {...d,papers:[]};
     if (kind === 'loads') return d.state === 'done' ? null : {...d,before:0,realKm:null};
-    return ['vehicles','goods','places','slots','lots','checks','moves','swaps'].includes(kind) ? d : null;
+    return ['vehicles','goods','places','slots','lots','checks','moves','swaps','receipts'].includes(kind) ? d : kind === 'claims' ? {...d,cost:0} : null;
   };
   const loads = a.driver_id ? list<Load>(rows,'loads').filter(l => l.driverId === a.driver_id) : [], ids = new Set(loads.map(l => l.id)), cars = new Set(loads.map(l => l.vehicleId)), goods = new Set(loads.flatMap(l => l.lines.map(x => x.goodsId)));
   for (const g of list<Any>(rows,'goods')) if (goods.has(g.id)) for (const b of (g.build as {goodsId: string}[] | null) ?? []) goods.add(b.goodsId);
@@ -54,6 +54,9 @@ export function mayWrite(a: Actor, kind: string, now: Any | null, next: Any | nu
     const mine = new Map(((next.stops as Stop[] | undefined) ?? []).map(s => [s.id,s]));
     return {...take(now,next,['state','loaded','aside','plan','photos','seen','dispatched','returned','lots','left','back','realKm']),stops:(now.stops as Stop[]).map(s => { const m = mine.get(s.id); return m ? {...s,arrived:m.arrived,left:m.left,proof:s.proof ?? m.proof} : s; })};
   }
+  if (kind === 'receipts') return driver ? undefined : next;
+  // O armazém abre reclamações e diz o que viu; o custo e o fecho são do escritório.
+  if (kind === 'claims') return driver ? undefined : now ? take(now,next,['note','photos','where']) : {...next,cost:0,end:'',closed:'',result:''};
   if (kind === 'vehicles') return now ? take(now,next,['odo']) : undefined;
   if (kind === 'goods') return driver ? now ? take(now,next,['stock']) : undefined : next;
   if (kind === 'lots') return driver ? now ? take(now,next,['qty']) : undefined : next;

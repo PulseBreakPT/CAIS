@@ -1,0 +1,40 @@
+// Definições que dependem do servidor: avisos no aparelho, cópias de segurança e prova das estradas.
+import {useEffect, useState} from 'react';
+import {legOf} from '../cargo/roads';
+import {distance, readSpot, ROAD, type Spot} from '../cargo/route';
+import {alertsOff, alertsOn, useAlerts} from '../data/avisos';
+import {api, sync, useCloud} from '../data/cloud';
+import {roadsFor} from '../data/roads';
+import {useData} from '../data/store';
+import {confirm, toast} from '../ui/dialogs';
+import {Btn, dateLabel, Icon, n0, n1, plural} from '../ui/kit';
+import {useDepotSpot} from './Transportadoras';
+
+export function AlertSwitch({short}: {short?: boolean}) {
+  const [state,look] = useAlerts(), [busy,setBusy] = useState(false), {me} = useCloud(), driver = me?.role === 'driver', run = async (job: () => Promise<unknown>, done: string) => { setBusy(true); try { await job(); if (done) toast(done); } catch (e) { toast((e as Error).message); } setBusy(false); look(); };
+  if (state === 'checking' || short && (state !== 'off' && state !== 'install')) return null;
+  const what = driver ? 'Saiba logo que tem uma volta nova ou que a sua mudou.' : 'Saiba logo de entregas falhadas, danos, atrasos e veículos parados.';
+  return <div className={short ? 'page-section alert-ask' : 'alert-ask'}>{short && <Icon name="Bell" size={24}/>}<div><p>{state === 'on' ? <><b>Ligados neste aparelho.</b> {what}</> : state === 'install' ? 'No iPhone, junte primeiro a aplicação ao ecrã principal (Partilhar, Adicionar ao ecrã principal) e abra-a a partir de lá.' : state === 'denied' ? 'O navegador tem os avisos deste site bloqueados. Autorize-os nas permissões do site.' : state === 'none' ? 'Este navegador, ou esta ligação, não permite avisos. É preciso ter conta e abrir por https.' : what}</p></div>
+    <div className="record-buttons">{state === 'off' && <Btn look="primary" icon="Bell" disabled={busy} onClick={() => run(alertsOn,'Avisos ligados neste aparelho.')} data-testid="alerts-on">Ligar avisos</Btn>}{state === 'on' && <><Btn icon="Bell" disabled={busy} onClick={() => run(async () => { const {sent} = await api<{sent: number}>('/pushtest',{}); toast(sent ? 'Enviado. Deve aparecer em segundos.' : 'O aviso não foi aceite. Desligue e volte a ligar.'); },'')}>Experimentar</Btn><Btn disabled={busy} onClick={() => run(alertsOff,'Avisos desligados neste aparelho.')}>Desligar</Btn></>}</div></div>;
+}
+interface Copy { id: string; why: 'dia' | 'manual' | 'antes'; at: string; counts: Record<string,number>; size: number }
+const WHY = {dia:'Automática',manual:'Pedida por si',antes:'Antes de repor outra'}, when = (t: string) => new Date(t).toLocaleString('pt-PT',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).replace(/\./g,'');
+export function Backups() {
+  const [s,setS] = useState<{copies: Copy[]; outside: {on: boolean; at: string; size: number; error: string}} | null>(null), [busy,setBusy] = useState(false), [all,setAll] = useState(false), load = () => api<typeof s>('/backups').then(setS).catch(() => {}); useEffect(() => { load(); },[]);
+  const run = async (job: () => Promise<string>) => { setBusy(true); try { toast(await job()); } catch (e) { toast((e as Error).message); } setBusy(false); load(); };
+  if (!s) return null;
+  return <><p>Todos os dias fica uma cópia dos dados da empresa, sem ninguém ter de se lembrar.</p>
+    <ul className="left-list">{s.copies.slice(0,all ? 60 : 4).map(c => <li key={c.id}><span><strong>{when(c.at)}</strong><small>{WHY[c.why]}. {plural(c.counts.loads ?? 0,'carga','cargas')}, {plural(c.counts.orders ?? 0,'entrega','entregas')}, {plural(c.counts.goods ?? 0,'artigo','artigos')}</small></span><Btn disabled={busy} onClick={() => confirm({title:'Repor esta cópia?',text:`Os dados da empresa voltam ao que eram em ${when(c.at)}, em todos os aparelhos. O que se fez depois desaparece, mas fica guardado numa cópia nova, feita agora. As fotografias não mudam.`,label:'Repor cópia',tone:'danger',run:() => { run(async () => { await sync(); const r = await api<{changed: number; removed: number}>('/backups/' + c.id,{}); await sync(); return `Cópia reposta: ${plural(r.changed + r.removed,'registo mudou','registos mudaram')}.`; }); }})}>Repor</Btn></li>)}</ul>
+    {!s.copies.length && <p className="muted">A primeira faz-se dentro de minutos.</p>}<div className="record-buttons"><Btn icon="Layers" disabled={busy} onClick={() => run(async () => { await sync(); await api('/backups',{}); return 'Cópia feita.'; })} data-testid="copy-now">Fazer cópia agora</Btn>{s.copies.length > 4 && <Btn look="text-btn" onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver as ${s.copies.length}`}</Btn>}</div>
+    <p className="state-caption" data-tone={s.outside.error && s.outside.error !== 'Em curso.' ? 'red' : s.outside.on ? 'green' : 'amber'}>{!s.outside.on ? 'Estas cópias estão no mesmo servidor. Peça a quem o trata para ligar também a cópia para fora, como diz o guia de alojamento.' : s.outside.error ? s.outside.error === 'Em curso.' ? 'A cópia para fora do servidor está a ser feita.' : `A cópia para fora falhou: ${s.outside.error}` : s.outside.at ? `Última cópia para fora do servidor: ${when(s.outside.at)}.` : 'A cópia para fora do servidor faz-se dentro de minutos.'}</p></>;
+}
+interface Try { id: string; name: string; date: string; real: number; guess: number; road: number }
+// Compara o que o serviço de estradas diz com os quilómetros que os motoristas registaram.
+export function RoadProof() {
+  const {loads,vehicles} = useData(d => d), depot = useDepotSpot(), [rows,setRows] = useState<Try[] | null>(null), [busy,setBusy] = useState(false), list = depot ? loads.filter(l => l.state === 'done' && l.realKm && l.stops.length && l.stops.every(s => readSpot(s.address)) && vehicles.some(v => v.id === l.vehicleId)).sort((a,b) => b.date.localeCompare(a.date)).slice(0,10) : [];
+  const run = async () => { setBusy(true); const out: Try[] = []; try { for (const l of list) { const pts = [depot!,...l.stops.map(s => readSpot(s.address)!),depot!] as Spot[], v = vehicles.find(x => x.id === l.vehicleId)!, r = (await roadsFor(pts,[{v,hazmat:false}]))?.[v.id]; let guess = 0, road = 0, ok = true; pts.slice(1).forEach((p,i) => { guess += distance(pts[i],p) * ROAD; const leg = legOf(r,pts[i],p); if (leg) road += leg.km; else ok = false; }); if (ok) out.push({id:l.id,name:l.name || l.number,date:l.date,real:l.realKm!,guess,road}); } setRows(out); } catch (e) { toast((e as Error).message); } setBusy(false); };
+  const off = (k: 'guess' | 'road') => rows?.length ? rows.reduce((n,r) => n + Math.abs(r[k] - r.real) / r.real,0) / rows.length * 100 : 0;
+  if (!list.length) return <p className="field-help">Depois de algumas voltas com os quilómetros registados pelo motorista, pode comparar aqui.</p>;
+  return <><Btn icon="Route" disabled={busy} onClick={run}>{busy ? 'A comparar…' : `Comparar com ${plural(list.length,'volta feita','voltas feitas')}`}</Btn>{rows && (rows.length ? <><p className="state-caption" data-tone={off('road') <= 12 ? 'green' : 'amber'}>Por estrada, a diferença média é de {n1(off('road'))}%. A estimativa falha por {n1(off('guess'))}%.</p><div className="table-scroll"><table className="plain-table"><thead><tr><th>Volta</th><th>Feitos</th><th>Estrada</th><th>Estimativa</th></tr></thead><tbody>{rows.map(r => <tr key={r.id}><td>{r.name}, {dateLabel(r.date)}</td><td>{n0(r.real)} km</td><td>{n0(r.road)} km</td><td>{n0(r.guess)} km</td></tr>)}</tbody></table></div></> : <p className="muted">O serviço não encontrou caminho para nenhuma destas voltas.</p>)}</>;
+}
+export const ExpiryNote = ({at}: {at: string | null}) => { if (!at) return null; const n = Math.ceil((Date.parse(at) - Date.now()) / 864e5); return n > 14 ? <p className="muted">A chave vale até {new Date(at).toLocaleDateString('pt-PT')}.</p> : <p className="state-caption" data-tone={n < 0 ? 'red' : 'amber'}>{n < 0 ? 'A chave acabou. As encomendas deixaram de ser atualizadas no WoobzY.' : `A chave acaba ${n ? `daqui a ${plural(n,'dia','dias')}` : 'hoje'}.`} No WoobzY, carregue em «Renovar» na chave e cole aqui a nova.</p>; };

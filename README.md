@@ -15,7 +15,7 @@ Gestão de mercadoria e planos de carga em 3D. Escolhe-se o veículo, indica-se 
 - **Motorista:** uma paragem de cada vez, com o que tirar e onde está, recolhas, problemas, paletes trocadas, assinatura e fotografia.
 - **Armazém:** lista de recolha pela ordem de carregar ou por corredor, contagem com a câmara, movimentos com autor e paletes por devolver.
 - **Carga:** paletes montadas camada a camada, tubos, rolos e peças em L, divisórias e frio, recolhas a meio da rota, número de cintas (atrito, EN 12195-1:2010) e volume em tamanho real pela câmara nos telemóveis compatíveis.
-- **Acompanhar:** onde vai cada volta segundo o que o motorista marcou (não usa GPS), a que horas chega à seguinte e quem falha a hora. Refaz a volta com um atraso, uma avaria ou uma entrega urgente, e diz quem avisar.
+- **Acompanhar:** onde vai cada volta segundo o que o motorista marcou e, se ele a partilhar, a posição do telemóvel, a que horas chega à seguinte e quem falha a hora. Refaz a volta com um atraso, uma avaria ou uma entrega urgente, e diz quem avisar.
 - **Voltas fixas e locais:** o que se repete cria-se sozinho, saltando feriados nacionais. Cada local guarda portão, comprimento e peso máximos, cais, andar, código e espera medida.
 - **Matérias perigosas (ADR):** número ONU, classe, categoria, pontos e misturas proibidas. É uma ajuda: o conselheiro de segurança confirma com a edição em vigor.
 - **Camião com reboque:** duas caixas planeadas juntas, com pesos por eixo e peso do conjunto.
@@ -24,6 +24,12 @@ Gestão de mercadoria e planos de carga em 3D. Escolhe-se o veículo, indica-se 
 - **Funções:** administração, planeamento, armazém e motorista. Cada pessoa vê e muda só o que é do seu trabalho, também no servidor.
 - **Frota e relatórios:** prazos de documentos e revisões, motoristas, ocupação, custo por entrega, veículos pouco usados e previsto contra real.
 - **Guias de transporte:** a aplicação não as emite. Prepara os dados para o programa certificado e guarda o número e o código da AT.
+- **Horas de condução:** soma diária, semanal e de duas semanas, com descansos, a partir das voltas ([Regulamento 561/2006](https://eur-lex.europa.eu/eli/reg/2006/561/eng)). Avisa antes de se passar o limite. Não substitui o tacógrafo.
+- **Semana e transportadoras:** propõe que entregas mudar de dia para gastar menos voltas, e compara cada volta com a tabela de preços de quem entrega por fora.
+- **Receção e mapa do armazém:** confere o que chega, regista danos, diz onde arrumar e desenha o caminho mais curto para recolher.
+- **Reclamações:** danos, faltas e recusas com prova, custo e os artigos e voltas onde mais se repetem.
+- **Aprende com o real:** tempos de viagem e de descarga por hora do dia, tamanho da entrega e local.
+- **Avisos e cópias (com o servidor):** volta nova ou mudada no telemóvel do motorista, problemas no do escritório, cópia diária que se repõe em Definições.
 - **Sem rede:** depois da primeira visita abre sem ligação (em `https` ou `localhost`), e o que se fizer segue quando a rede voltar.
 - **Equipa e API (com o servidor):** contas, convites, dados partilhados entre aparelhos, anúncios entre empresas e pedidos de plano por outros programas.
 
@@ -52,7 +58,7 @@ Sem `DATABASE_URL`, o servidor guarda numa base local na pasta `data`. Com ela, 
 | `CAIS_SECRET` | Segredo com 16 ou mais caracteres, para cifrar a chave do WoobzY |
 | `ROADS_KIND`, `ROADS_URL`, `ROADS_KEY` | Serviço de estradas (abaixo) |
 
-Para alojar no Render, `render.yaml` cria o serviço e a base de dados. Alojada só como ficheiros (pasta `dist`), a aplicação funciona na mesma, sem contas.
+As restantes variáveis e o passo a passo estão em [docs/ALOJAR.md](docs/ALOJAR.md). No Render, `render.yaml` cria o serviço e a base de dados. Alojada só como ficheiros (pasta `dist`), a aplicação funciona na mesma, sem contas.
 
 ### Distâncias por estrada
 
@@ -66,6 +72,8 @@ São enviadas as coordenadas das paragens e as medidas do veículo, nunca nomes.
 ### Resposta ao WoobzY
 
 Quando uma encomenda vinda do WoobzY sai, é entregue ou falha, o Cais Carga atualiza-a lá, com nome, assinatura e fotografia. Em Definições, Resposta ao WoobzY, cola-se o endereço e uma chave criada no WoobzY com essa permissão. Sem rede, os avisos esperam e seguem depois. Os dois têm de estar alojados em endereços `https`.
+
+Segue também a lista das voltas, sem nomes de clientes: número das encomendas do WoobzY, código postal e hora de cada paragem, veículo e motorista. É o que permite ao WoobzY dizer a que horas chega uma encomenda e em que dias já passa um veículo perto.
 
 ## API
 

@@ -19,7 +19,16 @@ const SCHEMA = [
   `create table if not exists roads(key text primary key, km double precision, min double precision, at timestamptz not null default now())`,
   `create table if not exists links(org_id text primary key references orgs(id) on delete cascade, url text not null, secret text not null, error text not null default '', last_at timestamptz)`,
   `create table if not exists outbox(org_id text not null references orgs(id) on delete cascade, id text not null, payload jsonb not null, state text not null default 'wait', tries integer not null default 0, reason text not null default '', at timestamptz not null default now(), next_at timestamptz not null default now(), primary key(org_id,id))`,
-  `create index if not exists outbox_wait on outbox(next_at) where state='wait'`
+  `create index if not exists outbox_wait on outbox(next_at) where state='wait'`,
+  `create table if not exists meta(key text primary key, value text not null)`,
+  `create table if not exists positions(org_id text not null references orgs(id) on delete cascade, load_id text not null, lat double precision not null, lon double precision not null, acc double precision, at timestamptz not null default now(), primary key(org_id,load_id))`,
+  `create table if not exists pushes(endpoint text primary key, org_id text not null references orgs(id) on delete cascade, user_id text not null references users(id) on delete cascade, p256dh text not null, auth text not null, at timestamptz not null default now())`,
+  `create table if not exists alerts(org_id text not null references orgs(id) on delete cascade, id text not null, user_id text not null references users(id) on delete cascade, title text not null, body text not null, url text not null, send_at timestamptz not null default now(), sent_at timestamptz, primary key(org_id,id,user_id))`,
+  `create table if not exists backups(org_id text not null references orgs(id) on delete cascade, id text not null, why text not null, at timestamptz not null default now(), counts jsonb not null, sum text not null, data text not null, primary key(org_id,id))`,
+  `alter table links add column if not exists expires_at timestamptz`,
+  `alter table links add column if not exists runs_sum text`,
+  `alter table links add column if not exists runs_at timestamptz`,
+  `alter table links add column if not exists checked_at timestamptz`
 ];
 // Ligação cifrada e verificada, salvo em redes internas (nome sem domínio) ou quando se pede o contrário.
 const secure = (url: string) => {

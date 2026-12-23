@@ -1,5 +1,6 @@
 // Exemplos para começar. As medidas dos veículos são de referência: cada pessoa confirma as do seu.
 import type {Driver, Goods, Load, Order, Place, Vehicle} from '../cargo/types';
+import type {Data, Kind} from './store';
 
 export const COLORS = ['#d9a066','#338ced','#e76624','#00a888','#e24d8b','#9887ef','#0aac23','#d28e05','#eb6263','#8a939c'];
 type Template = Omit<Goods,'id' | 'stock' | 'min' | 'code'>;
@@ -42,7 +43,7 @@ export function goodsSeed(): Goods[] {
   ];
 }
 // Base e entregas de exemplo, para se poder experimentar o planeamento do dia.
-export const DEPOT_SEED = {depot:'38.7920, -9.1050',lat:38.792,lon:-9.105};
+export const DEPOT_SEED = {depot:'38.7920, -9.1050',lat:38.792,lon:-9.105,layout:{aisles:['A','B','C','D','E'].map(code => ({code,bays:8})),bay:1.2,gap:4,back:true,dock:0}};
 function orderSeed(date: string): Order[] {
   const o = (n: number, name: string, at: string, lines: [string,number,boolean?][], from = '', to = ''): Order => ({id:'e' + n,number:'E' + String(n).padStart(3,'0'),name,phone:'',address:at,date,from,to,service:null,note:'',loadId:'',source:'',lines:lines.map(([goodsId,qty,pick],i) => ({id:'l' + i,goodsId,qty,...(pick ? {pick:true} : {})}))});
   return [o(1,'Mercearia da praça','38.7369, -9.1427',[['g4',6],['g8',10]],'09:00','11:00'), o(2,'Oficina do norte','38.8301, -9.1685',[['g3',5],['g14',12]]), o(3,'Casa dos móveis','38.7530, -9.2330',[['g16',1],['g10',1]],'14:00','17:00'),
@@ -62,4 +63,9 @@ export function seed(today: string): {vehicles: Vehicle[]; goods: Goods[]; loads
     load(2,'Paletes para o norte','v6',day(1),['Plataforma','Cliente final'],[['g1',6,1],['g2',4,2],['g4',20,2]],{km:320}),
     load(3,'Mudança T2','v5',day(2),['Casa nova'],[['g9',1,1],['g10',2,1],['g12',2,1],['g11',1,1],['g13',1,1],['g4',24,1],['g5',16,1]],{km:42})
   ]};
+}
+// O que ainda é exemplo e pode sair no arranque. O que já serve cargas ou entregas verdadeiras fica.
+export function exampleIds(d: Pick<Data,'vehicles' | 'goods' | 'loads' | 'orders' | 'places' | 'lots' | 'receipts'>): [Kind,string][] {
+  const s = seed('2026-01-05'), same = (a: {name: string}, b: {name: string}) => a.name === b.name && ['l','w','h','weight','payload','plate'].every(k => (a as unknown as Record<string,unknown>)[k] === (b as unknown as Record<string,unknown>)[k]), has = (list: {id: string}[]) => { const ids = new Set(list.map(x => x.id)); return (id: string) => ids.has(id); }, isLoad = has(s.loads), isOrder = has(s.orders), loads = d.loads.filter(l => !isLoad(l.id)), orders = d.orders.filter(o => !isOrder(o.id)), used = new Set([...loads.flatMap(l => [l.vehicleId,...l.lines.map(x => x.goodsId)]),...orders.flatMap(o => o.lines.map(l => l.goodsId)),...d.lots.map(l => l.goodsId),...d.receipts.flatMap(r => r.lines.map(l => l.goodsId)),...d.goods.filter(g => !has(s.goods)(g.id)).flatMap(g => (g.build ?? []).map(b => b.goodsId))]), of = (kind: 'vehicles' | 'goods' | 'loads' | 'orders' | 'places') => (d[kind] as {id: string; name: string}[]).filter(x => { const was = (s[kind] as {id: string; name: string}[]).find(y => y.id === x.id); return was && !used.has(x.id) && same(was,x); }).map((x): [Kind,string] => [kind,x.id]);
+  return [...of('loads'),...of('orders'),...of('goods'),...of('places'),...of('vehicles')];
 }

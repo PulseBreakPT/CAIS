@@ -19,7 +19,7 @@ function person() {
 }
 const ana = person(), rui = person(), eva = person(), record = (id: string, name: string) => ({id,name});
 test('conta, sessão e palavra-passe',async () => {
-  expect((await ana('/me')).data).toEqual({ok:true,me:null}); expect((await ana('/sync',{changes:[]})).status).toBe(401);
+  expect((await ana('/me')).data).toEqual({ok:true,me:null,signup:true}); expect((await ana('/sync',{changes:[]})).status).toBe(401);
   expect((await ana('/signup',{company:'A',name:'Ana',email:'ana@exemplo.pt',password:'curta'})).status).toBe(400);
   expect((await ana('/signup',{company:'A',name:'Ana',email:'Ana@exemplo.pt',password:'palavra-longa'})).data).toMatchObject({role:'admin',email:'ana@exemplo.pt'});
   expect((await eva('/signup',{company:'B',name:'Eva',email:'ana@exemplo.pt',password:'palavra-longa'})).status).toBe(409);

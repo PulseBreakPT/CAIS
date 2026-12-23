@@ -57,6 +57,7 @@ export interface Proof { at: string; by: string; signature: string; strokes?: st
 export interface Stop {
   id: string; name: string; address: string; phone?: string; note?: string; orderId?: string;
   from?: string; to?: string; eta?: string; drive?: number; service?: number; // janela do cliente e horas previstas, em minutos
+  hold?: number; // espera habitual do local que já está contada em service
   arrived?: string; left?: string; proof?: Proof | null; guide?: {number: string; code: string; nif: string};
 }
 // pick: recolhe-se nesta paragem e segue para o armazém.
@@ -81,8 +82,11 @@ export interface Tie { mu: number; stf: number; lc: number }
 // Pedido de entrega por planear.
 export interface Order {
   id: string; number: string; name: string; phone: string; address: string; date: string; from: string; to: string; service: number | null; note: string;
-  lines: {id: string; goodsId: string; qty: number; pick?: boolean}[]; loadId: string; source: string; urgent?: boolean;
+  lines: {id: string; goodsId: string; qty: number; pick?: boolean}[]; loadId: string; source: string; urgent?: boolean; last?: string; // last = último dia em que ainda serve ao cliente
+  ship?: Shipped | null;
 }
+// Entrega feita por uma transportadora de fora.
+export interface Shipped { carrierId: string; price: number; at: string; ref: string; done?: string; by?: string; lots?: LotUse[] }
 // Entradas e saídas do armazém: só se acrescenta, nunca se apaga.
 export interface Move { id: string; at: string; goodsId: string; delta: number; after: number; why: 'saida' | 'entrada' | 'contagem' | 'devolucao' | 'acerto'; by: string; note: string; loadId?: string }
 // Paletes trocadas com um cliente: out ficaram lá, back vieram.
@@ -98,3 +102,13 @@ export type Grade = 'ok' | 'light' | 'serious';
 export interface Check { id: string; at: string; by: string; vehicleId: string; loadId: string; odo: number | null; items: {id: string; name: string; grade: Grade; note: string; photoId?: string}[]; fixed?: {at: string; by: string; note: string} | null }
 export type Spent = 'fuel' | 'toll' | 'park' | 'meal' | 'repair' | 'other';
 export interface Expense { id: string; date: string; kind: Spent; vehicleId: string; loadId: string; amount: number; litres: number | null; odo: number | null; full: boolean; note: string; by: string; photoId?: string }
+// Tabela de uma transportadora, como ela a deu. Cada envio paga a base e o que se aplicar; min é o mínimo; fuel é a taxa de combustível em %.
+export interface Carrier { id: string; name: string; phone: string; email: string; base: number; kg: number; m3: number; pallet: number; km: number; min: number; fuel: number; maxKg: number | null; maxKm: number | null; days: number; adr: boolean; cold: boolean; note: string }
+// Chegada de mercadoria: o que se espera, o que veio e em que estado.
+export interface ReceiptLine { id: string; goodsId: string; want: number; got: number | null; bad: number; note: string; photoId?: string; code: string; until: string; spot: string }
+export interface Receipt { id: string; number: string; date: string; supplier: string; doc: string; lines: ReceiptLine[]; done: string; by: string; note: string }
+export type Fault = 'falta' | 'danificado' | 'recusado' | 'atraso' | 'outro';
+// Reclamação, do primeiro contacto até ao fecho. where = onde aconteceu, quando já se sabe.
+export interface Claim { id: string; number: string; at: string; by: string; from: 'cliente' | 'fornecedor'; name: string; loadId: string; stopId: string; receiptId?: string; goodsId: string; qty: number; why: Fault; note: string; photos: string[]; where: '' | 'armazem' | 'carga' | 'estrada' | 'descarga' | 'fornecedor'; cost: number; end: '' | 'credito' | 'troca' | 'reparado' | 'recusada'; closed: string; result: string }
+// Planta do armazém, em metros. As prateleiras de cada corredor contam-se a partir da frente, onde está o cais.
+export interface Layout { aisles: {code: string; bays: number}[]; bay: number; gap: number; back: boolean; dock: number }

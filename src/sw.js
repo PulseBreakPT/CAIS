@@ -16,3 +16,6 @@ self.addEventListener('fetch',event => {
   }
   event.respondWith(caches.match(request,{ignoreVary:true}).then(hit => hit ?? fetch(request)));
 });
+// Avisos: aparecem mesmo com a aplicação fechada. Ao tocar, abre-se na página certa.
+self.addEventListener('push',event => { let m = {}; try { m = event.data.json(); } catch { /* aviso sem texto */ } event.waitUntil(self.registration.showNotification(m.title ?? 'Cais Carga',{body:m.body ?? '',tag:m.tag,renotify:Boolean(m.tag),icon:'./assets/icon-192.png',badge:'./assets/icon-192.png',lang:'pt-PT',data:{url:m.url ?? '#'}})); });
+self.addEventListener('notificationclick',event => { event.notification.close(); const url = new URL('./' + (/^#[\w-]*$/.test(event.notification.data?.url) ? event.notification.data.url : ''),self.registration.scope).href; event.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(async all => { const open = all.find(c => c.url.startsWith(self.registration.scope)); if (open) { await open.focus(); return open.navigate(url).catch(() => undefined); } return self.clients.openWindow(url); })); });

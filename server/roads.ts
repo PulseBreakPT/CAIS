@@ -12,9 +12,13 @@ export function roadConf(env = process.env): RoadConf | null {
   return url ? {kind,url,key:env.ROADS_KEY ?? ''} : null;
 }
 const num = (x: unknown, min: number, max: number) => typeof x === 'number' && Number.isFinite(x) && x >= min && x <= max;
+class TooFar extends Error {}
+const straight = (a: number[], b: number[]) => { const r = Math.PI / 180, h = Math.sin((b[0] - a[0]) * r / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin((b[1] - a[1]) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
 async function ask(c: RoadConf, from: number[][], to: number[][], v: Size): Promise<Pair[][]> {
   const send = async (url: string, body: unknown, headers: Record<string,string> = {}) => {
     let r: Response; try { r = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body),signal:AbortSignal.timeout(25000)}); } catch { throw new Wrong('O serviço de estradas não respondeu.',502); }
+    // Muitos serviços só fazem tabelas até uma certa distância (154 no Valhalla). Trata-se à parte.
+    if (r.status === 400) { const why = await r.json().catch(() => null) as {error_code?: number; error?: unknown} | null; if (why?.error_code === 154) throw new TooFar(); if (why?.error_code === 442 || why?.error_code === 171 || why?.error_code === 170) return {none:true}; throw new Wrong(`O serviço de estradas recusou o pedido${typeof why?.error === 'string' ? `: ${why.error.slice(0,120)}` : '.'}`,502); }
     if (!r.ok) throw new Wrong(r.status === 401 || r.status === 403 ? 'O serviço de estradas recusou a chave.' : r.status === 429 ? 'O serviço de estradas atingiu o limite de pedidos.' : 'O serviço de estradas devolveu um erro.',502);
     return await r.json() as Record<string,unknown>;
   }, pair = (km: unknown, sec: unknown): Pair => typeof km === 'number' && typeof sec === 'number' ? [Math.round(km * 10) / 10,Math.round(sec / 6) / 10] : [null,null];
@@ -24,7 +28,17 @@ async function ask(c: RoadConf, from: number[][], to: number[][], v: Size): Prom
     return from.map((_,i) => to.map((_,j) => pair(d?.[i]?.[j],t?.[i]?.[j])));
   }
   const spot = ([lat,lon]: number[]) => ({lat,lon}), truck = {height:v.tall,width:v.wide,length:v.long,...(v.gross ? {weight:v.gross} : {}),...(v.axle ? {axle_load:v.axle} : {}),hazmat:v.hazmat};
-  const r = await send(c.url + '/sources_to_targets',{sources:from.map(spot),targets:to.map(spot),costing:'truck',costing_options:{truck},units:'kilometers'},c.key ? {Authorization:'Bearer ' + c.key} : {}), m = r.sources_to_targets as {distance: number | null; time: number | null}[][];
+  const more = {costing:'truck',costing_options:{truck},units:'kilometers'}, head: Record<string,string> = c.key ? {Authorization:'Bearer ' + c.key} : {}, table = async (a: number[][], b: number[][]) => (await send(c.url + '/sources_to_targets',{sources:a.map(spot),targets:b.map(spot),...more},head)).sources_to_targets as {distance: number | null; time: number | null}[][] | undefined;
+  let m: Awaited<ReturnType<typeof table>>; try { m = await table(from,to); } catch (e) {
+    if (!(e instanceof TooFar)) throw e;
+    // Os pares longe demais para a tabela pedem-se um a um, como caminhos; os outros seguem em tabelas por origem.
+    const out: Pair[][] = from.map(() => to.map(() => [null,null] as Pair)), far: [number,number][] = [], near = from.map((a,i) => to.flatMap((b,j) => straight(a,b) > 70 ? (far.push([i,j]),[]) : [j]));
+    if (far.length > 150) throw new Wrong('Há demasiadas distâncias longas para este serviço de estradas. Planeie menos entregas de cada vez ou use um serviço próprio.',502);
+    const one = async ([i,j]: [number,number]) => { if (from[i].join() === to[j].join()) { out[i][j] = [0,0]; return; } const r = await send(c.url + '/route',{locations:[spot(from[i]),spot(to[j])],...more,directions_type:'none'},head), s = (r.trip as {summary?: {length: number; time: number}} | undefined)?.summary; out[i][j] = pair(s?.length,s?.time); };
+    for (const [i,js] of near.entries()) if (js.length) { const row = (await table([from[i]],js.map(j => to[j])))?.[0]; js.forEach((j,k) => { out[i][j] = pair(row?.[k]?.distance,row?.[k]?.time); }); }
+    for (let at = 0; at < far.length; at += 4) await Promise.all(far.slice(at,at + 4).map(one));
+    return out;
+  }
   return from.map((_,i) => to.map((_,j) => pair(m?.[i]?.[j]?.distance,m?.[i]?.[j]?.time)));
 }
 export async function matrix(db: Db, c: RoadConf, body: Record<string,unknown>) {

@@ -81,7 +81,7 @@ export const login = async (body: {email: string; password: string}) => enter(aw
 export const join = async (body: {code: string; name: string; email: string; password: string}) => enter(await api<Me>('/join',body),false);
 // Se a sessão acabou sozinha, guarda-se o que falta enviar até a mesma empresa voltar a entrar.
 function leave(expired = false) { if (expired) return set({mode:'guest',me:null}); setPerson(''); known = null; shots = []; account = ''; seenAs = ''; since = 0; versions.clear(); dirty.clear(); try { localStorage.removeItem(META); } catch { /* nada a limpar */ } set({mode:'guest',me:null,pending:0}); }
-export async function logout() { await sync(); if (dirty.size || shots.length) throw new Error('Há alterações por enviar. Ligue-se à rede antes de sair.'); await api('/logout',{}); leave(); }
+export async function logout() { await sync(); if (!dirty.size && !shots.length) await import('./avisos').then(a => a.alertsOff()).catch(() => { /* sem avisos neste aparelho */ }); if (dirty.size || shots.length) throw new Error('Há alterações por enviar. Ligue-se à rede antes de sair.'); await api('/logout',{}); leave(); }
 export async function sendPhoto(loadId: string, id: string, url: string) { await putPhoto(id,url); if (cloud.mode === 'in' || account) { shots.push([loadId,id]); keep(); sendShots().catch(() => { /* segue quando houver rede */ }); } }
 export const fetchPhoto = async (id: string) => cloud.mode === 'in' ? (await api<{url: string}>('/photos/' + id)).url : null;
 export type Market = Omit<Offer,'loadId' | 'open'> & {company: string; mine: boolean};

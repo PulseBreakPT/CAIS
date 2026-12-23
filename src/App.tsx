@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react';
 import {useCloud} from './data/cloud';
 import {go, useHash} from './data/router';
-import {matches, useData} from './data/store';
+import {isFresh, matches, useData} from './data/store';
 import {close, DialogHost, pop, toast} from './ui/dialogs';
 import {Btn, dims, Icon, IconBtn} from './ui/kit';
 import {useRole} from './data/role';
@@ -9,6 +9,8 @@ import {Acompanhar} from './pages/Acompanhar';
 import {useRoutines} from './pages/Fixas';
 import {Armazem} from './pages/Armazem';
 import {Carga} from './pages/Carga';
+import {Comecar} from './pages/Comecar';
+import {Reclamacoes} from './pages/Reclamacoes';
 import {Cargas, createLoad} from './pages/Cargas';
 import {Carregar} from './pages/Carregar';
 import {Access, Definicoes} from './pages/Definicoes';
@@ -24,7 +26,7 @@ import {isOpen} from './pages/shared';
 import {Veiculos} from './pages/Veiculos';
 import {Ver} from './pages/Ver';
 
-const NAV: [string,string,string][] = [['painel','Painel','LayoutGrid'],['dia','Planear o dia','CalendarDays'],['acompanhar','Acompanhar','MapPin'],['cargas','Cargas','Truck'],['motorista','Motorista','Route'],['armazem','Armazém','Package'],['mercadoria','Mercadoria','Box'],['veiculos','Frota','Van'],['relatorios','Relatórios','ChartNoAxesColumnIncreasing'],['mudancas','Mudanças','House'],['espaco','Espaço livre','Tag']];
+const NAV: [string,string,string][] = [['painel','Painel','LayoutGrid'],['dia','Planear o dia','CalendarDays'],['acompanhar','Acompanhar','MapPin'],['cargas','Cargas','Truck'],['motorista','Motorista','Route'],['armazem','Armazém','Package'],['mercadoria','Mercadoria','Box'],['veiculos','Frota','Van'],['reclamacoes','Reclamações','MessageSquareWarning'],['relatorios','Relatórios','ChartNoAxesColumnIncreasing'],['mudancas','Mudanças','House'],['espaco','Espaço livre','Tag']];
 const keep = (key: string, value: string) => { try { localStorage.setItem(key,value); } catch { /* só nesta sessão */ } };
 const setTheme = (t: string) => { document.documentElement.dataset.theme = t; document.querySelector<HTMLMetaElement>('meta[name=theme-color]')?.setAttribute('content',t === 'dark' ? '#1b1819' : '#1f1b1c'); keep('cais-carga.tema',t); };
 function Find() {
@@ -40,9 +42,11 @@ function Links({page}: {page: string}) {
 export function App() {
   const hash = useHash(), [name,...rest] = hash.split('-'), arg = rest.join('-'), cloud = useCloud(), {role,office,home,sees} = useRole(), company = useData(d => d.settings[0]?.company), [slim,setSlim] = useState(() => { try { return localStorage.getItem('cais-carga.menu') === '1'; } catch { return false; } }), [theme,showTheme] = useState(document.documentElement.dataset.theme), [large,setLarge] = useState(document.documentElement.dataset.textSize === 'large');
   useRoutines();
+  // Primeira vez neste aparelho, sem endereço escolhido: começa-se pelo guia.
+  useEffect(() => { if (!hash && isFresh()) history.replaceState(null,'','#comecar'), window.dispatchEvent(new HashChangeEvent('hashchange')); },[]); // eslint-disable-line
   useEffect(() => { const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); find(); } }; window.addEventListener('keydown',key); return () => window.removeEventListener('keydown',key); },[]);
   useEffect(() => { if (name === 'convite' && cloud.mode === 'guest') { pop('Juntar-me à empresa',<Access mode="join" code={arg}/>); history.replaceState(null,'','#definicoes'); } else if (name === 'convite' && cloud.mode === 'device') toast('Este convite precisa do servidor da empresa.'); },[name,arg,cloud.mode]);
-  const page = name === 'carga' ? 'cargas' : name === 'receber' ? 'dia' : NAV.some(n => n[0] === name) || name === 'definicoes' ? name : home, title = page === 'definicoes' ? 'Definições' : NAV.find(n => n[0] === page)![1];
+  const page = name === 'carga' ? 'cargas' : name === 'receber' ? 'dia' : NAV.some(n => n[0] === name) || name === 'definicoes' || name === 'comecar' && office ? name : home, title = page === 'definicoes' ? 'Definições' : page === 'comecar' ? 'Começar' : NAV.find(n => n[0] === page)![1];
   useEffect(() => { document.title = `${name === 'ver' ? 'Plano de carga' : title} · Cais Carga`; },[title,name]);
   // Em ecrãs estreitos o separador aberto pode ficar escondido.
   useEffect(() => { document.querySelector('.flow-tabs [aria-pressed=true]')?.scrollIntoView({inline:'center',block:'nearest'}); },[hash]);
@@ -50,7 +54,7 @@ export function App() {
   const isPublic = name === 'ver' || name === 'lista';
   if (name === 'motorista' && arg) return <><Motorista key={arg} id={arg}/><DialogHost/></>;
   if (name === 'carregar') return <><Carregar id={arg}/><DialogHost/></>;
-  const view = !isPublic && !sees(page) && page !== 'definicoes' ? home === 'motorista' ? <Motorista id=""/> : <Painel/> : name === 'carga' ? <Carga key={arg} id={arg}/> : name === 'cargas' ? <Cargas/> : name === 'mercadoria' ? <Mercadoria/> : name === 'acompanhar' ? <Acompanhar/> : name === 'veiculos' ? <Veiculos tab={arg}/> : name === 'dia' ? <Dia tab={arg}/> : name === 'motorista' ? <Motorista id=""/> : name === 'armazem' ? <Armazem tab={arg}/> : name === 'relatorios' ? <Relatorios/> : name === 'receber' ? <Receber code={arg}/> : name === 'mudancas' ? <Mudancas code={arg}/> : name === 'espaco' ? <Espaco/> : name === 'definicoes' || name === 'convite' ? <Definicoes/> : home === 'motorista' ? <Motorista id=""/> : <Painel/>;
+  const view = !isPublic && !sees(page) && page !== 'definicoes' && page !== 'comecar' ? home === 'motorista' ? <Motorista id=""/> : <Painel/> : name === 'carga' ? <Carga key={arg} id={arg}/> : name === 'cargas' ? <Cargas/> : name === 'mercadoria' ? <Mercadoria/> : name === 'acompanhar' ? <Acompanhar/> : name === 'veiculos' ? <Veiculos tab={arg}/> : name === 'dia' ? <Dia tab={arg}/> : name === 'motorista' ? <Motorista id=""/> : name === 'armazem' ? <Armazem tab={arg}/> : name === 'relatorios' ? <Relatorios/> : name === 'receber' ? <Receber code={arg}/> : name === 'mudancas' ? <Mudancas code={arg}/> : name === 'espaco' ? <Espaco/> : name === 'reclamacoes' ? <Reclamacoes tab={arg}/> : page === 'comecar' ? <Comecar step={arg}/> : name === 'definicoes' || name === 'convite' ? <Definicoes/> : home === 'motorista' ? <Motorista id=""/> : <Painel/>;
   const logo = <><img src="./assets/icone.svg" width="36" height="36" alt=""/><span className="brand-name">{company || 'Cais Carga'}<small>{company ? 'Cais Carga' : 'Planos de carga em 3D'}</small></span></>;
   if (isPublic) return <div className="workspace is-public"><div className="workspace-main"><header className="topbar"><div className="top-left"><span className="brand">{logo}</span></div><div className="tools"><IconBtn icon={theme === 'dark' ? 'Sun' : 'Moon'} label="Mudar tema" onClick={flip}/></div></header>{name === 'ver' ? <Ver code={arg}/> : <ListaCliente code={arg}/>}</div><DialogHost/></div>;
   const create = () => pop('Criar',<div className="tool-choices"><Btn icon="Truck" onClick={() => { close(); createLoad(); }}>Nova carga</Btn><Btn icon="CalendarDays" onClick={() => pop('Nova entrega',<OrderForm isNew order={newOrder()}/>,'record-dialog')}>Nova entrega</Btn><Btn icon="Box" onClick={() => createGoods()}>Novo artigo</Btn><Btn icon="House" onClick={() => { close(); go('mudancas'); }}>Orçamento de mudança</Btn></div>,'tools-dialog');

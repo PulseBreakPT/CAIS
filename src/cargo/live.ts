@@ -1,5 +1,5 @@
 // A volta enquanto acontece: atrasos, horas novas e o que fazer quando o dia muda.
-import {roadMinutes, stopMinutes, toMin, toTime, type Pace} from './clock';
+import {minuteAt as minute, roadMinutes, roadRate, stopMinutes, stopRate, toMin, toTime, type Pace} from './clock';
 import {packBoth} from './decks';
 import {isHeavy} from './day';
 import {fitted, unitsOf} from './plan';
@@ -11,15 +11,14 @@ import type {Goods, Load, Order, Place, Placed, Stop, Vehicle} from './types';
 export interface World { depot: Spot | null; pace: Pace; places: Place[]; roads?: Roads; end: string }
 const GUESS = 12, STEER = 270, REST = 45, RELOAD = 15;
 export const LATE = 15; // a partir daqui vale a pena avisar
-const minute = (iso: string) => { const [h,m] = new Intl.DateTimeFormat('pt-PT',{timeZone:'Europe/Lisbon',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(iso)).split(':').map(Number); return h * 60 + m; };
 const travel = (w: World, a: Spot | null, b: Spot | null) => { const known = a && b ? legOf(w.roads,a,b) : undefined; if (known) return known.min ?? roadMinutes(known.km); return roadMinutes(a && b ? distance(a,b) * ROAD * w.pace.km : a === b ? 0 : GUESS); };
 const units = (l: Pick<Load,'lines'>, stopId: string) => l.lines.filter(x => x.stopId === stopId).reduce((s,x) => s + x.qty,0);
-const work = (w: World, l: Pick<Load,'lines'>, s: Stop) => (s.service ?? Math.max(3,stopMinutes(units(l,s.id)) + (n => n ? extraMinutes(n,units(l,s.id)) : 0)(placeOf(w.places,s)))) * w.pace.stop;
+const work = (w: World, l: Pick<Load,'lines'>, s: Stop) => (s.service ?? Math.max(3,stopMinutes(units(l,s.id)) + (n => n ? extraMinutes(n,units(l,s.id)) : 0)(placeOf(w.places,s)))) * stopRate(w.pace,units(l,s.id));
 export interface Next { stop: Stop; eta: number; leave: number; wait: number; late: number; miss: number } // late = minutos depois do combinado; miss = depois da janela
 // Encadeia as paragens a partir de um sítio e de uma hora. depotFirst = passa primeiro pelo armazém.
 export function chain(w: World, l: Load, v: Vehicle, stops: Stop[], from: {spot: Spot | null; at: number; wheel?: number; there?: boolean}, depotBefore = -1): {next: Next[]; back: number; drive: number} {
   let now = from.at, spot = from.spot, wheel = from.wheel ?? 0, driven = 0; const next: Next[] = [], heavy = isHeavy(v);
-  const go = (to: Spot | null) => { const m = travel(w,spot,to) * w.pace.road; if (heavy && wheel + m > STEER) { now += REST; wheel = 0; } wheel += m; now += m; driven += m; spot = to; };
+  const go = (to: Spot | null) => { const m = travel(w,spot,to) * roadRate(w.pace,now); if (heavy && wheel + m > STEER) { now += REST; wheel = 0; } wheel += m; now += m; driven += m; spot = to; };
   stops.forEach((stop,i) => {
     if (i === depotBefore) { go(w.depot); now += RELOAD; }
     if (!(i === 0 && from.there)) go(readSpot(stop.address));
@@ -30,21 +29,25 @@ export function chain(w: World, l: Load, v: Vehicle, stops: Stop[], from: {spot:
   go(w.depot);
   return {next,back:now,drive:driven};
 }
-export interface Live { load: Load; done: number; total: number; next: Next[]; back: number; delay: number; state: 'waiting' | 'late' | 'ok' | 'back' | 'risk'; last: string; at: 'stop' | 'road' | 'base' }
+export interface Live { load: Load; done: number; total: number; next: Next[]; back: number; delay: number; state: 'waiting' | 'late' | 'ok' | 'back' | 'risk'; last: string; at: 'stop' | 'road' | 'base'; gps?: boolean }
 // Onde vai uma volta agora, pelo que o motorista já marcou. Entre marcações não se sabe a posição: estima-se.
-export function liveOf(w: World, l: Load, v: Vehicle, now: number): Live {
+// fix = última posição partilhada pelo motorista: vale se for mais recente do que a última marcação e tiver menos de 20 minutos.
+export interface Fix { spot: Spot; at: string }
+export const FRESH = 20;
+export function liveOf(w: World, l: Load, v: Vehicle, now: number, fix?: Fix): Live {
   const done = l.stops.filter(s => s.proof), rest = l.stops.filter(s => !s.proof), last = done.filter(s => s.left).sort((a,b) => a.left!.localeCompare(b.left!)).at(-1), here = rest.find(s => s.arrived);
   if (l.state !== 'out') {
     const start = toMin(l.start) ?? toMin(rest[0]?.eta) ?? now, r = chain(w,l,v,l.stops,{spot:w.depot,at:Math.max(start,Math.min(now,1440))}), delay = Math.max(0,now - start);
     return {load:l,done:0,total:l.stops.length,next:r.next,back:r.back,delay,state:r.next.some(n => n.miss > 0) ? 'risk' : delay > LATE ? 'late' : 'waiting',last:'',at:'base'};
   }
   const order = here ? [here,...rest.filter(s => s !== here)] : rest, since = last?.left ?? l.left, spot = here ? readSpot(here.address) : last ? readSpot(last.address) : w.depot;
-  const from = {spot,at:here ? minute(here.arrived!) : since ? minute(since) : now,there:Boolean(here)}, r = chain(w,l,v,order,from);
+  const seen = !here && fix && fix.at > (since ?? '') && now - minute(fix.at) <= FRESH && now >= minute(fix.at) - 1 ? fix : undefined;
+  const from = seen ? {spot:seen.spot,at:minute(seen.at),there:false} : {spot,at:here ? minute(here.arrived!) : since ? minute(since) : now,there:Boolean(here)}, r = chain(w,l,v,order,from);
   // O relógio já passou da hora calculada: empurra tudo o que falta.
   const expected = here ? r.next[0]?.leave : r.next[0]?.eta ?? r.back, push = Math.max(0,now - (expected ?? now));
   const next = push ? chain(w,l,v,order,{...from,at:from.at + push}) : r, delay = Math.max(0,...next.next.map(n => n.late));
   const shown = here && push ? next.next.map((n,i) => i ? n : {...n,eta:minute(here.arrived!),late:Math.max(0,minute(here.arrived!) - (toMin(here.eta) ?? 1e4)),miss:0}) : next.next;
-  return {load:l,done:done.length,total:l.stops.length,next:shown,back:next.back,delay,state:!rest.length ? 'back' : shown.some(n => n.miss > 0) ? 'risk' : delay > LATE ? 'late' : 'ok',last:here ? `Em ${here.name} desde as ${toTime(minute(here.arrived!))}` : last ? `Saiu de ${last.name} às ${toTime(minute(last.left!))}` : since ? `Saiu da base às ${toTime(minute(since))}` : '',at:here ? 'stop' : 'road'};
+  return {load:l,done:done.length,total:l.stops.length,next:shown,back:next.back,delay,state:!rest.length ? 'back' : shown.some(n => n.miss > 0) ? 'risk' : delay > LATE ? 'late' : 'ok',last:here ? `Em ${here.name} desde as ${toTime(minute(here.arrived!))}` : last ? `Saiu de ${last.name} às ${toTime(minute(last.left!))}` : since ? `Saiu da base às ${toTime(minute(since))}` : '',at:here ? 'stop' : 'road',...(seen ? {gps:true} : {})};
 }
 export interface Replan { stops: Stop[]; next: Next[]; back: number; score: number; moves: number; warn: {stop: Stop; from: string; to: string; miss: number}[] }
 // O que fica à frente ou por cima do que sai primeiro, se a ordem mudar com a carga já arrumada.
@@ -62,7 +65,7 @@ function sum(w: World, l: Load, v: Vehicle, stops: Stop[], from: Parameters<type
 export function replan(w: World, l: Load, v: Vehicle, now: number, delay = 0): {same: Replan; better: Replan | null} {
   const live = liveOf(w,l,v,now), here = l.stops.find(s => s.arrived && !s.proof), rest = live.next.map(n => n.stop), last = l.stops.filter(s => s.left).sort((a,b) => a.left!.localeCompare(b.left!)).at(-1);
   // A meio da estrada não se sabe a posição: conta-se do último sítio marcado, com a hora que falta para o próximo.
-  const spot = here ? readSpot(here.address) : last ? readSpot(last.address) : w.depot, at = here ? now + delay : Math.max(now - (rest[0] ? travel(w,spot,readSpot(rest[0].address)) * w.pace.road : 0),minuteOf(last?.left ?? l.left,now)) + delay, from = {spot,at,there:Boolean(here)};
+  const spot = here ? readSpot(here.address) : last ? readSpot(last.address) : w.depot, at = here ? now + delay : Math.max(now - (rest[0] ? travel(w,spot,readSpot(rest[0].address)) * roadRate(w.pace,now) : 0),minuteOf(last?.left ?? l.left,now)) + delay, from = {spot,at,there:Boolean(here)};
   const same = sum(w,l,v,rest,from), fixed = here ? [rest[0]] : [], free = rest.slice(fixed.length);
   let best = same;
   const visit = (order: Stop[]) => { const r = sum(w,l,v,[...fixed,...order],from); if (r.score < best.score - .01) best = r; };
@@ -93,7 +96,7 @@ export function urgent(w: (id: string) => World, o: Order, runs: {load: Load; v:
 // Avaria: o que falta passa para outro veículo, que vai buscar a carga onde o primeiro parou.
 export function takeover(w: World, l: Load, to: Vehicle, goods: Map<string,Goods>, now: number, at: Spot | null): {fits: boolean; meet: number; plan: Replan; stops: Stop[]} {
   const stops = l.stops.filter(s => !s.proof).map(s => ({...s,arrived:undefined})), ids = new Set(stops.map(s => s.id)), lines = l.lines.filter(x => ids.has(x.stopId)), count = lines.filter(x => !x.pick).reduce((s,x) => s + x.qty,0);
-  const units = unitsOf({stops,lines},goods), meet = now + 10 + travel(w,w.depot,at) * w.pace.road, ready = meet + 10 + count * .8;
+  const units = unitsOf({stops,lines},goods), meet = now + 10 + travel(w,w.depot,at) * roadRate(w.pace,now), ready = meet + 10 + count * .8;
   const fake: Load = {...l,stops,lines,plan:null};
   let best = sum(w,fake,to,stops,{spot:at,at:ready});
   if (stops.length <= 6) { const turn = (done: Stop[], left: Stop[]) => { if (!left.length) { const r = sum(w,fake,to,done,{spot:at,at:ready}); if (r.score < best.score) best = r; } else left.forEach((s,i) => turn([...done,s],[...left.slice(0,i),...left.slice(i + 1)])); }; turn([],stops); }

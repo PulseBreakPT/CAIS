@@ -17,6 +17,9 @@ import {useRole} from '../data/role';
 import {addExpense} from './Despesas';
 import {DeckPick, STATES, stopColor} from './shared';
 import {depart} from './Verificar';
+import {AlertSwitch} from './Servico';
+import {startShare, stopShare, useShare, wasSharing} from '../data/gps';
+import {useCloud} from '../data/cloud';
 
 type Issue = Proof['issues'][number];
 const WHY: [Issue['why'],string][] = [['falta','Faltou'],['danificado','Danificado'],['recusado','Recusado']];
@@ -56,7 +59,7 @@ function Finish({load}: {load: Load}) {
     if (odo && v?.odo && odo < v.odo) return `O conta-quilómetros marcava ${n0(v.odo)} km. Confirme o número.`;
     const real = km ?? (odo && v?.odo ? odo - v.odo : null);
     if (v && odo) save('vehicles',{...v,odo}); else if (v?.odo && real) save('vehicles',{...v,odo:v.odo + real});
-    moveLoad(fresh(load.id),'done',{realKm:real}); close(); toast('Volta terminada. Bom trabalho.'); go('motorista');
+    stopShare(); moveLoad(fresh(load.id),'done',{realKm:real}); close(); toast('Volta terminada. Bom trabalho.'); go('motorista');
   }}><p className="paragraph">Os quilómetros são opcionais, mas acertam os custos e as próximas previsões.</p><div className="form-grid"><Num label="Quilómetros feitos" unit="km" max={3000} blank value={km} onValue={setKm} hint={load.km ? `Previstos: ${n0(load.km)} km.` : undefined}/><Num label="Conta-quilómetros" unit="km" max={3000000} blank value={odo} onValue={setOdo} hint={v?.odo ? `Último: ${n0(v.odo)} km.` : undefined}/></div></Form>;
 }
 export function Motorista({id}: {id: string}) {
@@ -87,7 +90,7 @@ export function Motorista({id}: {id: string}) {
         <ol className="eta-list">{load.stops.map((s,i) => <li key={s.id}><time>{s.eta ?? ''}</time><b style={{background:stopColor(i)}}>{i + 1}</b><span><strong>{s.name}</strong>{(s.from || s.to) && <small>{s.from && `Das ${s.from} `}{s.to && `até às ${s.to}`}</small>}</span></li>)}</ol>
         {adr?.full && <p className="state-caption" data-tone="amber"><b>Transporte ADR.</b> Leve o documento de transporte, as instruções escritas, o equipamento e o certificado de condutor. Confirme com o conselheiro de segurança.</p>}{load.seen?.wrong.length ? <p className="state-caption" data-tone="red">A carga não está como no plano: {load.seen.note}</p> : null}
         <button type="button" className="loader-done" disabled={!load.plan?.placed.length} onClick={begin} data-testid="driver-start"><Icon name="Truck" size={28}/>Começar a volta</button></>
-      : stop ? <>
+      : stop ? <><Position load={load}/>
         <div className="driver-stop"><b style={{background:stopColor(at)}}>{at + 1}</b><span><small>{stop.arrived ? `Chegou às ${clock(stop.arrived)}` : stop.eta ? `Previsto às ${stop.eta}` : 'Próxima paragem'}{stop.to && `, recebe até às ${stop.to}`}</small><strong>{stop.name}</strong>{stop.address && <small>{stop.address}</small>}</span></div>
         {stop.note && <p className="state-caption" data-tone="amber">{stop.note}</p>}{notes.length > 0 && <ul className="place-notes" aria-label="Sobre este local">{notes.map(n => <li key={n}><Icon name="MapPin" size={16}/>{n}</li>)}</ul>}
         <div className="loader-tools">{target && <a className="btn secondary" href={'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(target)} target="_blank" rel="noreferrer"><Icon name="Route"/>Abrir no mapa</a>}{stop.phone && <a className="btn secondary" href={'tel:' + stop.phone.replace(/[^\d+]/g,'')}><Icon name="Phone"/>Ligar</a>}<Btn icon="Receipt" onClick={() => addExpense(load)} data-testid="driver-expense">Despesa</Btn><Btn icon="Maximize" onClick={() => setTurn(t => t + 1)}>Centrar</Btn></div>
@@ -97,14 +100,22 @@ export function Motorista({id}: {id: string}) {
         {lines.some(l => l.pick) && <><h2>Recolher</h2><ul className="unload-list is-pick">{lines.filter(l => l.pick).map(l => { const g = map.get(l.goodsId), put = picks?.placed.filter(b => b.key.startsWith(l.id + '-')) ?? [], ok = ticked.includes(l.id), issue = issues.find(i => i.lineId === l.id); return <li key={l.id} data-ok={ok || undefined}><label><input type="checkbox" checked={ok} onChange={() => setTicked(t => ok ? t.filter(x => x !== l.id) : [...t,l.id])}/><span><strong>{l.qty} × {g?.name}</strong><small>{put.length ? `Pôr: ${where(put[0],show,v).toLowerCase()}` : g && dims(g)}</small>{put.length < l.qty && <Badge tone="red">Só há lugar para {put.length}</Badge>}{issue && <Badge tone="red">{issue.qty} · {WHY.find(w => w[0] === issue.why)![1].toLowerCase()}</Badge>}</span></label><Btn icon="TriangleAlert" onClick={() => pop('Houve um problema',<Problem pick name={g?.name ?? ''} max={l.qty} issue={issue} onValue={(qty,why) => setIssues(x => [...x.filter(i => i.lineId !== l.id),...(qty ? [{lineId:l.id,qty,why}] : [])])}/>)}>Problema</Btn></li>; })}</ul>{picks?.moves && <p className="state-caption" data-tone="amber">Para arrumar a recolha é preciso desviar carga que ainda segue viagem.</p>}</>}
         {stop.arrived && <button type="button" className="loader-done" onClick={() => lines.every(l => ticked.includes(l.id) || issues.some(i => i.lineId === l.id)) ? finish() : confirm({title:'Falta confirmar volumes',text:'Há linhas por marcar nesta paragem. Quer concluir na mesma?',label:'Concluir',run:finish})} data-testid="deliver"><Icon name="Check" size={28}/>Entregar</button>}
         <Btn look="text-btn" onClick={cannot}>Não foi possível entregar</Btn></>
-      : <><div className="loader-end"><Icon name="CircleCheck" size={44}/><span><strong>Todas as paragens feitas</strong><small>{aboard.length ? `${plural(aboard.length,'volume volta','volumes voltam')} ao armazém.` : 'O veículo volta vazio.'}</small></span></div><div className="loader-tools"><Btn icon="Receipt" onClick={() => addExpense(load)}>Despesa</Btn></div><button type="button" className="loader-done" onClick={() => pop('Terminar volta',<Finish load={load}/>)} data-testid="driver-end"><Icon name="House" size={28}/>Terminar volta</button></>}
+      : <><Position load={load}/><div className="loader-end"><Icon name="CircleCheck" size={44}/><span><strong>Todas as paragens feitas</strong><small>{aboard.length ? `${plural(aboard.length,'volume volta','volumes voltam')} ao armazém.` : 'O veículo volta vazio.'}</small></span></div><div className="loader-tools"><Btn icon="Receipt" onClick={() => addExpense(load)}>Despesa</Btn></div><button type="button" className="loader-done" onClick={() => pop('Terminar volta',<Finish load={load}/>)} data-testid="driver-end"><Icon name="House" size={28}/>Terminar volta</button></>}
     </section></main>;
+}
+// A posição só se partilha se o motorista quiser, e só enquanto dura a volta.
+function Position({load}: {load: Load}) {
+  const cloud = useCloud(), share = useShare(), on = share.loadId === load.id, last = load.stops.every(s => s.proof);
+  useEffect(() => { if (cloud.mode === 'in' && load.state === 'out' && !on && wasSharing(load.id)) startShare(load.id); },[cloud.mode,load.id]); // eslint-disable-line
+  if (cloud.mode !== 'in' || load.state !== 'out') return null;
+  return <div className="share-row" data-on={on || undefined}><Icon name="MapPin"/><span><strong>{on ? 'A partilhar a posição' : 'Partilhar a posição'}</strong><small>{share.error || (on ? share.at ? `Enviada às ${new Date(share.at).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'})}. Deixe este ecrã aberto.` : 'À espera do sinal…' : last ? 'O escritório sabe quando regressa.' : 'Só o escritório vê, e só até ao fim desta volta.')}</small></span><Btn onClick={() => on ? stopShare() : startShare(load.id)} data-testid="share-position">{on ? 'Parar' : 'Partilhar'}</Btn></div>;
 }
 function List() {
   const {loads,vehicles,drivers} = useData(d => d), {role} = useRole(), [who,setWho] = useState(() => { try { return localStorage.getItem('cais-carga.motorista') ?? ''; } catch { return ''; } }), day = today();
   const pick = (n: string) => { setWho(n); try { localStorage.setItem('cais-carga.motorista',n); } catch { /* só agora */ } }, names = [...new Set([...drivers.map(d => d.name),...loads.map(l => l.driver)].filter(Boolean))], name = role !== 'driver' && names.includes(who) ? who : '';
   const list = loads.filter(l => (l.state === 'out' || l.state === 'ready' || l.state === 'prep' && l.date <= day && l.plan?.placed.length) && (!name || l.driver === name)).sort((a,b) => Number(b.state === 'out') - Number(a.state === 'out') || a.date.localeCompare(b.date) || (a.start ?? '').localeCompare(b.start ?? ''));
   return <main id="main" data-page="voltas"><Heading title="Modo motorista" scene="entregas" note="Escolha a volta. O telemóvel guia uma paragem de cada vez, mesmo sem rede."/>
+    {role === 'driver' && <AlertSwitch short/>}
     {role !== 'driver' && names.length > 0 && <div className="lookup"><Segments label="Motorista" value={name} onValue={pick} items={[['','Todos'],...names.slice(0,5).map(n => [n,n] as const)]}/></div>}
     {list.length ? <ul className="run-list">{list.map(l => { const v = vehicles.find(x => x.id === l.vehicleId), next = l.stops.find(s => !s.proof), n = l.stops.filter(s => s.proof).length; return <li key={l.id}><a href={'#motorista-' + l.id} data-testid={'run-' + l.id}><Icon name="Truck" size={26}/><span><strong>{l.name || l.number}</strong><small>{v?.name ?? 'Sem veículo'}{l.driver && ` · ${l.driver}`}</small><small>{dateLabel(l.date)}{l.start && `, ${l.start}`} · {l.state === 'out' ? `${n} de ${l.stops.length} feitas${next ? `, a seguir ${next.name}` : ''}` : plural(l.stops.length,'paragem','paragens')}</small></span><Badge tone={STATES[l.state].tone}>{STATES[l.state].title}</Badge><Icon name="ChevronRight" size={18}/></a></li>; })}</ul>
       : <Empty icon="Truck" title="Sem voltas para fazer" text="As cargas prontas a sair aparecem aqui.">{role !== 'driver' && <Btn onClick={() => go('cargas')}>Ver cargas</Btn>}</Empty>}</main>;

@@ -2,6 +2,7 @@ import {deckOf, onDeck, packBoth} from './decks';
 import {lashings, TIE} from './lashing';
 import {inspect, measure, pack, reachOf, spreadOf} from './pack';
 import {planDay, type DayInput, type DayPlan} from './day';
+import {planWeek, type WeekInput, type WeekPlan} from './week';
 import {buildPallets, type Base, type Built} from './pallets';
 import {fitted, signature, stagesOf, unitsOf} from './plan';
 import type {Goods, Load, Placed, Plan, Style, Temp, Unit, Vehicle, Zone} from './types';
@@ -13,13 +14,14 @@ export type Job =
   | {type: 'compare'; load: Load; vehicles: Vehicle[]; goods: Goods[]}
   | {type: 'capacity'; goods: Goods; vehicles: Vehicle[]}
   | {type: 'day'; input: DayInput}
+  | {type: 'week'; input: WeekInput}
   | {type: 'pallets'; units: Unit[]; base: Base; height: number; max: number}
   | {type: 'wall'; load: Load; vehicle: Vehicle; goods: Goods[]};
 // Um dos planos a comparar: metros livres à porta, altura do peso em %, desvio para o lado, cintas, volumes altos e entregas espalhadas.
 export interface Option { style: Style; plan: Plan; left: number; free: number; high: number; off: number; straps: number; reach: number; spread: number; axle: number }
 export interface Fit { vehicleId: string; placed: number; left: number; volumePct: number }
 export interface Split { trips: {vehicleId: string; keys: string[]; volumePct: number; weight: number}[]; left: number }
-export type Answer<J extends Job> = J['type'] extends 'plan' ? Plan : J['type'] extends 'options' ? Option[] : J['type'] extends 'split' ? Split : J['type'] extends 'day' ? DayPlan : J['type'] extends 'pallets' ? {pallets: Built[]; left: Unit[]} : J['type'] extends 'wall' ? Zone[] | null : Fit[];
+export type Answer<J extends Job> = J['type'] extends 'plan' ? Plan : J['type'] extends 'options' ? Option[] : J['type'] extends 'split' ? Split : J['type'] extends 'day' ? DayPlan : J['type'] extends 'week' ? WeekPlan : J['type'] extends 'pallets' ? {pallets: Built[]; left: Unit[]} : J['type'] extends 'wall' ? Zone[] | null : Fit[];
 
 // Onde pôr as divisórias móveis: o frio fica com o comprimento de que precisa e o resto é seco.
 function wall({load,vehicle,goods}: Extract<Job,{type: 'wall'}>): Zone[] | null {
@@ -89,6 +91,7 @@ function split({load,vehicles,goods}: Extract<Job,{type: 'split'}>): Split {
 export function solve<J extends Job>(job: J): Answer<J> {
   if (job.type === 'plan') return plan(job) as Answer<J>;
   if (job.type === 'options') return options(job) as Answer<J>;
+  if (job.type === 'week') return planWeek(job.input) as Answer<J>;
   if (job.type === 'day') return planDay(job.input) as Answer<J>;
   if (job.type === 'pallets') return buildPallets(job.units,job.base,job.height,job.max) as Answer<J>;
   if (job.type === 'wall') return wall(job) as Answer<J>;

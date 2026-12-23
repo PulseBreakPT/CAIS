@@ -12,11 +12,13 @@ export function placeOf(places: Place[], at: {name: string; address: string}): P
   return address && !spot && places.find(p => plain(p.address) === address) || places.find(p => plain(p.name) === name && (!readSpot(p.address) || !spot));
 }
 export const ENOUGH_WAITS = 3;
-// Espera que não era do trabalho: tempo no local menos o previsto para descarregar, pela mediana.
+// Espera que não era do trabalho: tempo no local menos o previsto só para descarregar, pela mediana.
 export function waitsAt(place: Place, places: Place[], loads: Load[]) {
-  const list = loads.flatMap(l => l.stops).filter(s => s.arrived && s.left && s.service && placeOf(places,s)?.id === place.id).map(s => (Date.parse(s.left!) - Date.parse(s.arrived!)) / 6e4 - s.service!).filter(n => n > -60 && n < 300).sort((a,b) => a - b);
+  const list = loads.flatMap(l => l.stops).filter(s => s.arrived && s.left && s.service && placeOf(places,s)?.id === place.id).map(s => (Date.parse(s.left!) - Date.parse(s.arrived!)) / 6e4 - s.service! + (s.hold ?? 0)).filter(n => n > -60 && n < 300).sort((a,b) => a - b);
   return {visits:list.length,wait:list.length >= ENOUGH_WAITS ? Math.max(0,Math.round(list[Math.floor(list.length / 2)])) : null};
 }
+// Sem espera escrita à mão, vale a que os motoristas registaram.
+export const withWaits = (places: Place[], loads: Load[]): Place[] => places.map(p => p.wait !== null ? p : (w => w && w >= 3 ? {...p,wait:w} : p)(waitsAt(p,places,loads).wait));
 const STAIR = .35; // minutos por volume e por andar, à mão
 export const extraMinutes = (p: Place, units: number) => (p.wait ?? 0) + (p.floors > 0 ? p.lift ? 3 + units * .15 : p.floors * units * STAIR : 0) - (p.dock ? Math.min(5,units * .2) : 0);
 // Porque é que este veículo não chega à porta deste local.

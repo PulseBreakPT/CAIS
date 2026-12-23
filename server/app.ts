@@ -2,17 +2,20 @@
 import {createReadStream, existsSync, statSync} from 'node:fs';
 import {createServer, type IncomingMessage, type ServerResponse} from 'node:http';
 import {extname, join, normalize} from 'node:path';
-import type {Goods, Load, Order, Vehicle} from '../src/cargo/types';
+import type {Carrier, Check, Goods, Load, Order, Vehicle} from '../src/cargo/types';
 import {isOffice, mayWrite, ROLES, sight, type Rec, type Role} from './access';
 import {matrix, roadConf} from './roads';
-import {enqueue, link, linkState, noticesOf, pump, unlink} from './woobzy';
+import {listCopies, outsideState, restoreCopy, snapshot} from './backup';
+import {alertsOf, checkAlert, readSubscription, sendTo, tell, vapid} from './push';
+import {lisbonDay} from './watch';
+import {enqueue, link, linkState, noticesOf, pump, shippedNotices, unlink} from './woobzy';
 import {digest, hash, limiter, NOBODY, token, verify} from './auth';
 import type {Db} from './db';
 import {readOrders} from '../src/cargo/intake';
 import {answer, jobOf, readRequest, Wrong} from './plan-api';
 import {planJob} from './solver';
 
-const KINDS = new Set(['vehicles','goods','loads','offers','settings','drivers','orders','moves','swaps','places','routines','slots','lots','checks','expenses']), DAYS = 30, MIME: Record<string,string> = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2','.webmanifest':'application/manifest+json','.txt':'text/plain; charset=utf-8'};
+const KINDS = new Set(['vehicles','goods','loads','offers','settings','drivers','orders','moves','swaps','places','routines','slots','lots','checks','expenses','carriers','receipts','claims']), DAYS = 30, MIME: Record<string,string> = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2','.webmanifest':'application/manifest+json','.txt':'text/plain; charset=utf-8'};
 interface User { id: string; org_id: string; name: string; email: string; role: Role; driver_id: string | null }
 interface Ctx { req: IncomingMessage; res: ServerResponse; body: Record<string,unknown>; user: User; id: string; ip: string }
 const str = (x: unknown, name: string, max: number, min = 1) => { const t = typeof x === 'string' ? x.trim() : ''; if (t.length < min || t.length > max) throw new Wrong(`Preencha «${name}».`); return t; };
@@ -28,7 +31,7 @@ async function read(req: IncomingMessage, max: number): Promise<Record<string,un
 export function createApp(db: Db, folder = join(import.meta.dirname,'..','dist')) {
   const tries = limiter(12,15 * 60_000), opens = limiter(20,60 * 60_000), calls = limiter(60,60_000), admin = (u: User) => { if (u.role !== 'admin') throw new Wrong('Só a administração da empresa pode fazer isto.',403); };
   const me = (u: User) => ({id:u.id,name:u.name,email:u.email,role:u.role,org:u.org_id,driverId:u.driver_id});
-  const office = (u: User) => { if (!isOffice(u)) throw new Wrong('A sua função não dá acesso a isto.',403); }, roadCalls = limiter(120,60 * 60_000), conf = roadConf();
+  const office = (u: User) => { if (!isOffice(u)) throw new Wrong('A sua função não dá acesso a isto.',403); }, roadCalls = limiter(120,60 * 60_000), fixes = limiter(8,60_000), conf = roadConf();
   // Função pedida num convite ou numa mudança; o motorista precisa da sua ficha.
   const roleOf = async (org: string, b: Record<string,unknown>): Promise<[Role,string | null]> => { const role = (b.role ?? 'member') as Role; if (!ROLES.includes(role)) throw new Wrong('Escolha a função.'); if (role !== 'driver') return [role,null]; const id = str(b.driverId,'Ficha do motorista',80); if (!(await db.query(`select 1 from records where org_id=$1 and kind='drivers' and id=$2 and data is not null`,[org,id])).length) throw new Wrong('A ficha do motorista não existe.',404); return [role,id]; };
   const put = (q: Db['query'], org: string, kind: string, id: string, data: unknown) => q(`insert into records(org_id,kind,id,data,version,seq) values($1,$2,$3,$4,1,nextval('record_seq')) on conflict(org_id,kind,id) do update set data=excluded.data,version=records.version+1,seq=excluded.seq`,[org,kind,id,data === null ? null : JSON.stringify(data)]);
@@ -39,8 +42,9 @@ export function createApp(db: Db, folder = join(import.meta.dirname,'..','dist')
   const data = async <T>(org: string, kind: string) => (await db.query<{data: T}>('select data from records where org_id=$1 and kind=$2 and data is not null order by id',[org,kind])).map(r => r.data);
 
   const open: Record<string,(c: Ctx) => Promise<unknown>> = {
-    'GET /api/me':async c => { const u = await who(c.req); return {ok:true,me:u ? me(u) : null}; },
+    'GET /api/me':async c => { const u = await who(c.req); return {ok:true,me:u ? me(u) : null,signup:process.env.CAIS_SIGNUP !== '0'}; },
     'POST /api/signup':async c => {
+      if (process.env.CAIS_SIGNUP === '0') throw new Wrong('As contas novas estão fechadas neste servidor. Peça um convite.',403);
       if (!opens(c.ip)) throw new Wrong('Muitas contas criadas a partir daqui. Tente mais tarde.',429);
       const org = token(9), id = token(9), mail = email(c.body.email), company = str(c.body.company,'Empresa',80), name = str(c.body.name,'O seu nome',80), pass = await hash(secret(c.body.password));
       await taken(mail);
@@ -76,7 +80,7 @@ export function createApp(db: Db, folder = join(import.meta.dirname,'..','dist')
         await q('select id from orgs where id=$1 for update',[user.org_id]);
         const everything = () => q<Rec>('select kind,id,data,version from records where org_id=$1 and data is not null order by seq',[user.org_id]);
         const asked: [string,string][] = []; let known: Rec[] | null = free ? null : await everything();
-        const notify = (await q('select 1 from links where org_id=$1',[user.org_id])).length > 0;
+        const notify = (await q('select 1 from links where org_id=$1',[user.org_id])).length > 0, alerts = (await q('select 1 from pushes where org_id=$1 limit 1',[user.org_id])).length > 0;
         for (const c of changes) {
           if (!KINDS.has(c.kind) || typeof c.id !== 'string' || !c.id || c.id.length > 80 || c.data !== null && (typeof c.data !== 'object' || (c.data as {id?: string}).id !== c.id)) throw new Wrong('Há uma alteração que não é válida.');
           asked.push([c.kind,c.id]);
@@ -86,6 +90,9 @@ export function createApp(db: Db, folder = join(import.meta.dirname,'..','dist')
           if (next === undefined) continue;
           await put(q,user.org_id,c.kind,c.id,next);
           if (known) { known = known.filter(r => r.kind !== c.kind || r.id !== c.id); if (next) known.push({kind:c.kind,id:c.id,data:next,version:0}); }
+          if (alerts && c.kind === 'loads') await tell(q,user.org_id,user.id,alertsOf(now?.data as unknown as Load | null ?? null,next as unknown as Load | null,lisbonDay()));
+          if (alerts && c.kind === 'checks' && next && !now) await tell(q,user.org_id,user.id,checkAlert(next as unknown as Check,(await q<{name: string}>(`select data->>'name' as name from records where org_id=$1 and kind='vehicles' and id=$2`,[user.org_id,next.vehicleId]))[0]?.name ?? ''));
+          if (notify && c.kind === 'orders' && next?.ship) { const o = next as unknown as Order, get = async <T extends {id: string}>(kind: string, ids: string[]) => (await q<{data: T}>('select data from records where org_id=$1 and kind=$2 and id=any($3::text[]) and data is not null',[user.org_id,kind,ids])).map(r => r.data); await enqueue(q,user.org_id,shippedNotices(now?.data as unknown as Order | null ?? null,o,new Map((await get<Goods>('goods',o.lines.map(l => l.goodsId))).map(g => [g.id,g])),(await get<Carrier>('carriers',[o.ship!.carrierId]))[0]?.name ?? 'Transportadora')); }
           if (c.kind !== 'loads' || !next) continue;
           const load = next as unknown as Load, was = now?.data as unknown as Load | null, get = async <T extends {id: string}>(kind: string, ids: string[]) => new Map((await q<{data: T}>('select data from records where org_id=$1 and kind=$2 and id=any($3::text[]) and data is not null',[user.org_id,kind,ids])).map(r => [r.data.id,r.data]));
           // Quem não vê as entregas não as pode devolver ao planeamento: faz-se aqui.
@@ -109,6 +116,17 @@ export function createApp(db: Db, folder = join(import.meta.dirname,'..','dist')
     'POST /api/invites':async ({user,body}) => { admin(user); const code = token(15), [role,driver] = await roleOf(user.org_id,body); await db.query(`insert into invites(code,org_id,role,driver_id,expires_at) values($1,$2,$3,$4,now()+interval '7 days')`,[digest(code),user.org_id,role,driver]); return {code}; },
     'POST /api/keys':async ({user,body}) => { admin(user); const key = 'cais_' + token(24); await db.query('insert into api_keys(id,org_id,name,hint,hash) values($1,$2,$3,$4,$5)',[token(9),user.org_id,str(body.name,'Nome',60),key.slice(0,9),digest(key)]); return {key}; },
     'DELETE /api/keys/:id':async ({user,id}) => { admin(user); await db.query('delete from api_keys where id=$1 and org_id=$2',[id,user.org_id]); return {ok:true}; },
+    // Posição do veículo: só a última, só enquanto a volta dura, e só porque o motorista a ligou.
+    'POST /api/position':async ({user,body}) => { const id = str(body.loadId,'Carga',80), lat = Number(body.lat), lon = Number(body.lon), acc = Number(body.acc) || null; if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new Wrong('A posição não é válida.'); if (user.role === 'warehouse' || !(await sees(user,id))) throw new Wrong('Esta carga não é sua.',403); if (!fixes(user.id)) return {ok:true}; const out = (await db.query(`select 1 from records where org_id=$1 and kind='loads' and id=$2 and data->>'state'='out'`,[user.org_id,id])).length > 0; if (!out) return {ok:false}; await db.query('insert into positions(org_id,load_id,lat,lon,acc) values($1,$2,$3,$4,$5) on conflict(org_id,load_id) do update set lat=excluded.lat,lon=excluded.lon,acc=excluded.acc,at=now()',[user.org_id,id,lat,lon,acc]); return {ok:true}; },
+    'DELETE /api/position/:id':async ({user,id}) => { if (!(await sees(user,id))) throw new Wrong('Esta carga não é sua.',403); await db.query('delete from positions where org_id=$1 and load_id=$2',[user.org_id,id]); return {ok:true}; },
+    'GET /api/position':async ({user}) => { office(user); return {fixes:(await db.query<{id: string; lat: number; lon: number; acc: number | null; at: string}>(`select p.load_id as id,p.lat,p.lon,p.acc,p.at from positions p join records r on r.org_id=p.org_id and r.kind='loads' and r.id=p.load_id where p.org_id=$1 and r.data->>'state'='out' and p.at>now()-interval '3 hours'`,[user.org_id]))}; },
+    'GET /api/push':async () => ({key:(await vapid(db.query)).publicKey}),
+    'POST /api/push':async ({user,body}) => { const s = readSubscription(body); await db.query('insert into pushes(endpoint,org_id,user_id,p256dh,auth) values($1,$2,$3,$4,$5) on conflict(endpoint) do update set org_id=excluded.org_id,user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth',[s.endpoint,user.org_id,user.id,s.p256dh,s.auth]); await db.query('delete from pushes where user_id=$1 and endpoint not in (select endpoint from pushes where user_id=$1 order by at desc limit 8)',[user.id]); return {ok:true}; },
+    'POST /api/pushoff':async ({user,body}) => { await db.query('delete from pushes where user_id=$1 and endpoint=$2',[user.id,String(body.endpoint ?? '')]); return {ok:true}; },
+    'POST /api/pushtest':async ({user}) => { if (!tries('push:' + user.id)) throw new Wrong('Espere uns minutos.',429); return {sent:await sendTo(db.query,user.id,{title:'Avisos ligados',body:'É assim que os avisos do Cais Carga aparecem.',url:'#',tag:'teste'})}; },
+    'GET /api/backups':async ({user}) => { admin(user); return {copies:await listCopies(db.query,user.org_id),outside:await outsideState(db.query)}; },
+    'POST /api/backups':async ({user}) => { admin(user); if (!tries('copy:' + user.org_id)) throw new Wrong('Já fez várias cópias agora. Espere uns minutos.',429); return snapshot(db.query,user.org_id,'manual-' + new Date().toISOString().replace(/\D/g,'').slice(0,17),'manual'); },
+    'POST /api/backups/:id':async ({user,id}) => { admin(user); return restoreCopy(db,user.org_id,id,put); },
     'GET /api/roads':async () => ({on:Boolean(conf),limits:conf?.kind === 'valhalla'}),
     'POST /api/roads':async ({user,body}) => { office(user); if (!conf) throw new Wrong('Não há serviço de estradas ligado.',409); if (!roadCalls(user.org_id)) throw new Wrong('Muitos pedidos de estradas. Tente daqui a pouco.',429); return matrix(db,conf,body); },
     'GET /api/woobzy':async ({user}) => { admin(user); return linkState(db.query,user.org_id); },

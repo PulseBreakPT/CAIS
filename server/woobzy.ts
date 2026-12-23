@@ -7,6 +7,7 @@ import {BlockList, isIP, type LookupFunction} from 'node:net';
 import type {Goods, Load, Order, Vehicle} from '../src/cargo/types';
 import type {Db} from './db';
 import {Wrong} from './plan-api';
+import {sumOf, type Run} from './watch';
 
 const secret = () => process.env.CAIS_SECRET ?? '', local = () => process.env.CAIS_ALLOW_LOCAL === '1', key = () => createHash('sha256').update('woobzy:' + secret()).digest();
 export const linkReady = () => secret().length >= 16;
@@ -26,8 +27,8 @@ export function readUrl(text: unknown) {
 class Refused extends Error {}
 // A morada verificada é a mesma a que se liga: um nome que mude a meio não passa.
 const pinned: LookupFunction = (host,options,done) => find(host,{...options,all:true},(e,list) => { if (e) return done(e,'',4); if (!local() && list.some(a => isPrivate(a.address))) return done(new Error('morada privada'),'',4); if (options.all) (done as unknown as (e: null, l: typeof list) => void)(null,list); else done(null,list[0].address,list[0].family); });
-function call(base: string, token: string, body?: unknown): Promise<Record<string,unknown>> {
-  const url = new URL(base + '/api/integration/cargo'), text = body === undefined ? '' : JSON.stringify(body);
+function call(base: string, token: string, body?: unknown, path = ''): Promise<Record<string,unknown>> {
+  const url = new URL(base + '/api/integration/cargo' + path), text = body === undefined ? '' : JSON.stringify(body);
   return new Promise((ok,fail) => {
     const req = (url.protocol === 'https:' ? safe : plain)(url,{method:body === undefined ? 'GET' : 'POST',lookup:pinned,timeout:15000,headers:{Authorization:'Bearer ' + token,...(text ? {'Content-Type':'application/json','Content-Length':Buffer.byteLength(text)} : {})}},res => {
       let out = ''; res.setEncoding('utf8'); res.on('data',c => { out += c; if (out.length > 100_000) req.destroy(new Error('grande')); });
@@ -37,18 +38,19 @@ function call(base: string, token: string, body?: unknown): Promise<Record<strin
   });
 }
 type Query = Db['query'];
+const when = (x: unknown) => typeof x === 'string' && !Number.isNaN(Date.parse(x)) ? new Date(x).toISOString() : null;
 export async function link(q: Query, org: string, body: Record<string,unknown>) {
   if (!linkReady()) throw new Wrong('O servidor ainda não tem a variável CAIS_SECRET.',409);
   const url = readUrl(body.url), token = typeof body.key === 'string' ? body.key.trim() : ''; if (!/^[\w.-]{20,200}$/.test(token)) throw new Wrong('Cole a chave completa.');
   let hello; try { hello = await call(url,token); } catch (e) { throw new Wrong((e as Error).message,502); }
   if (hello.service !== 'woobzy') throw new Wrong('Este endereço não é de um WoobzY com esta ligação.',502);
-  await q(`insert into links(org_id,url,secret) values($1,$2,$3) on conflict(org_id) do update set url=excluded.url,secret=excluded.secret,error=''`,[org,url,seal(token)]);
+  await q(`insert into links(org_id,url,secret,expires_at,checked_at) values($1,$2,$3,$4,now()) on conflict(org_id) do update set url=excluded.url,secret=excluded.secret,expires_at=excluded.expires_at,checked_at=now(),runs_sum=null,error=''`,[org,url,seal(token),when(hello.expires_at)]);
   await q(`update outbox set next_at=now() where org_id=$1 and state='wait'`,[org]);
   return {ok:true};
 }
 export async function linkState(q: Query, org: string) {
-  const [l] = await q<{url: string; error: string; last_at: string | null}>('select url,error,last_at from links where org_id=$1',[org]), rows = await q<{id: string; state: string; payload: {order: string; type: string}; reason: string}>(`select id,state,payload,reason from outbox where org_id=$1 and state in ('wait','review') order by at`,[org]);
-  return {ready:linkReady(),on:Boolean(l),url:l?.url ?? '',error:l?.error ?? '',last:l?.last_at ?? null,waiting:rows.filter(r => r.state === 'wait').length,review:rows.filter(r => r.state === 'review').map(r => ({id:r.id,title:`Encomenda ${r.payload.order}`,reason:r.reason}))};
+  const [l] = await q<{url: string; error: string; last_at: string | null; expires_at: string | null}>('select url,error,last_at,expires_at from links where org_id=$1',[org]), rows = await q<{id: string; state: string; payload: {order: string; type: string}; reason: string}>(`select id,state,payload,reason from outbox where org_id=$1 and state in ('wait','review') order by at`,[org]);
+  return {ready:linkReady(),on:Boolean(l),url:l?.url ?? '',error:l?.error ?? '',last:l?.last_at ?? null,expires:l?.expires_at ?? null,waiting:rows.filter(r => r.state === 'wait').length,review:rows.filter(r => r.state === 'review').map(r => ({id:r.id,title:`Encomenda ${r.payload.order}`,reason:r.reason}))};
 }
 export const unlink = async (q: Query, org: string) => { await q('delete from links where org_id=$1',[org]); await q('delete from outbox where org_id=$1',[org]); return {ok:true}; };
 export interface Notice { order: string; type: 'out' | 'delivered' | 'failed'; at: string; vehicle: string; driver: string; receiver: string; note: string; signature: string; items: {code: string; name: string; qty: number}[]; damaged: string; photoId: string }
@@ -64,6 +66,23 @@ export function noticesOf(was: Load | null, now: Load, orders: Map<string,Order>
     if (p && !was?.stops.find(x => x.id === s.id)?.proof) add(p.by ? 'delivered' : 'failed',p.at,{receiver:p.by,note:p.note,signature:p.strokes ?? '',photoId:p.photos[0] ?? '',damaged:p.issues.filter(i => i.why === 'danificado').map(i => `${i.qty} × ${goods.get(lines.find(l => l.id === i.lineId)?.goodsId ?? '')?.name ?? 'artigo'}`).join(', ')});
   }
   return out;
+}
+// Entrega dada a uma transportadora: sai quando se marca, e fica entregue quando ela confirma.
+export function shippedNotices(was: Order | null, now: Order, goods: Map<string,Goods>, carrier: string): {id: string; notice: Notice}[] {
+  const s = now.ship; if (!s || !now.id.startsWith('p-woobzy-')) return [];
+  const base = {order:now.number,vehicle:carrier,driver:'',receiver:'',note:s.ref ? `Referência ${s.ref}` : '',signature:'',damaged:'',photoId:'',items:now.lines.filter(l => !l.pick).map(l => ({code:goods.get(l.goodsId)?.code ?? '',name:goods.get(l.goodsId)?.name ?? '',qty:l.qty}))}, key = `${now.id}-${s.at.replace(/\D/g,'')}`;
+  return [...(was?.ship?.at !== s.at ? [{id:key + '-out',notice:{...base,type:'out' as const,at:s.at}}] : []),...(s.done && !was?.ship?.done ? [{id:key + '-delivered',notice:{...base,type:'delivered' as const,at:s.done,receiver:s.by ?? ''}}] : [])];
+}
+// As voltas dos próximos dias, com a hora prevista de cada encomenda. Só segue quando muda, ou de meia em meia hora para se saber que está em dia.
+export async function sendRuns(q: Query, org: string, runs: Run[]) {
+  if (!linkReady()) return;
+  const [l] = await q<{url: string; secret: string; runs_sum: string | null; fresh: boolean; checked: boolean}>(`select url,secret,runs_sum,coalesce(runs_at>now()-interval '30 minutes',false) as fresh,coalesce(checked_at>now()-interval '12 hours',false) as checked from links where org_id=$1`,[org]); if (!l) return;
+  const token = unseal(l.secret), sum = sumOf(runs);
+  if (!l.checked) { const hello = await call(l.url,token); await q('update links set checked_at=now(),expires_at=$2 where org_id=$1',[org,when(hello.expires_at)]); }
+  if (l.runs_sum === sum && l.fresh) return;
+  // Um WoobzY mais antigo não tem esta parte: marca-se a tentativa, para não insistir a cada minuto.
+  await q('update links set runs_at=now(),runs_sum=$2 where org_id=$1',[org,sum]);
+  try { await call(l.url,token,{runs},'/runs'); } catch (e) { if (!(e instanceof Refused)) await q('update links set runs_sum=null where org_id=$1',[org]); }
 }
 export async function enqueue(q: Query, org: string, list: {id: string; notice: Notice}[]) { for (const {id,notice} of list) await q('insert into outbox(org_id,id,payload) values($1,$2,$3) on conflict do nothing',[org,id,JSON.stringify(notice)]); }
 let busy = false;

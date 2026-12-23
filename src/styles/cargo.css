@@ -651,3 +651,99 @@ main.driver{display:flex;flex-direction:column;height:auto;min-height:100dvh}
 @media (max-width:640px){.day-rail.is-plain .day-pick{background:var(--hover)}}
 .check-row{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}.check-row>strong{flex:1 1 13rem;font-weight:600}
 .mobile:not(:has(.fab)){grid-template-columns:repeat(auto-fit,minmax(5rem,1fr))!important}
+
+/* Arranque guiado */
+.guide-call{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:16px}
+.guide-call>.icon{color:var(--red-ink)}
+.guide-call>span:nth-child(2){display:grid}
+.guide{max-width:46rem;gap:18px!important}
+.guide h2{font:700 var(--t-2xl)/1.25 var(--big)!important}
+.guide .btn{justify-self:start}
+.guide .left-list .icon{color:var(--success)}
+.guide-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;padding-top:18px;border-top:var(--hair)}
+.guide-check{display:grid;list-style:none}
+.guide-check li{display:flex;align-items:center;gap:14px;min-height:60px;border-top:var(--hair)}
+.guide-check li:first-child{border-top:0}
+.guide-check span{flex:1;display:grid}
+.guide-check small{color:var(--muted)}
+.guide-check .icon{color:var(--warning)}
+.guide-check [data-ok] .icon{color:var(--success)}
+.link{color:var(--red-ink);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.alert-ask{display:grid;gap:12px}
+.alert-ask.page-section{grid-template-columns:auto minmax(0,1fr) auto;align-items:center}
+.alert-ask.page-section>.icon{color:var(--red-ink)}
+/* Horas ao volante */
+.hours-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(29rem,100%),1fr));gap:16px;align-items:start}
+.hours-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;list-style:none;text-align:center}
+.hours-week li{display:grid;justify-items:center;gap:5px;min-width:0}
+.hours-week small{font-size:var(--t-xs);color:var(--muted);font-variant-numeric:tabular-nums;min-height:1.4em;line-height:1.35}
+.hours-week strong{font:600 1.125rem/1 var(--display);white-space:nowrap}
+.hours-week i{position:relative;display:block;width:min(34px,80%);height:104px;border-radius:7px;background:var(--hover);overflow:hidden}
+.hours-week u{position:absolute;inset:auto 0 0;border-radius:5px 5px 0 0;background:#2a78d6}
+.hours-week u[data-plan]{background:repeating-linear-gradient(45deg,#2a78d6 0 5px,#2a78d666 5px 9px)}
+.hours-week u[data-light]{filter:grayscale(1)}
+.hours-week s{position:absolute;left:0;right:0;border-top:2px dashed var(--field)}
+.hours-week [data-over] u{background-color:var(--red)}
+.hours-week [data-over] strong{color:var(--red-ink)}
+.hours-week [data-today] small:first-child{color:var(--ink);font-weight:700}
+.hours-sums{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+/* Semana */
+.week-set{max-width:46rem}
+.week-set>.btn{justify-self:start}
+.trip>p>small{display:block}
+.swap-line{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-top:12px;border-top:var(--hair);font-size:var(--t-md);color:var(--muted)}
+.swap-line[data-good]{color:var(--success)}
+/* Planta do armazém */
+.floor-scroll{overflow-x:auto;margin:0 -4px}
+.floor{display:block;width:100%;max-height:560px;margin:auto}
+.floor-lane{fill:var(--hover)}
+.floor-bay rect{fill:var(--paper);stroke:var(--field);stroke-width:.5}
+.floor-bay[data-full] rect{fill-opacity:.55}
+.floor-bay[onclick],.floor-bay{cursor:pointer}
+.floor-bay:hover rect{stroke:var(--ink);stroke-width:1.2}
+.floor-bay[data-mark] rect{fill:var(--yellow);fill-opacity:1;stroke:#1f1b1c;stroke-width:.9}
+.floor-bay[data-mark=ok] rect{fill:var(--success);stroke:var(--success)}
+.floor-bay[data-mark=ok] text{fill:var(--paper)}
+.floor-name{font:600 13px/1 var(--display);fill:var(--ink)}
+.floor-n{font:600 8.5px/1 var(--display);fill:#1f1b1c}
+.floor-path{fill:none;stroke:var(--red);stroke-width:2;stroke-linejoin:round;stroke-dasharray:5 3;pointer-events:none}
+.floor-dock{fill:var(--yellow);stroke:#1f1b1c;stroke-width:.6}
+.floor-grid{display:grid;grid-template-columns:minmax(0,1fr) 22rem;gap:var(--gap);align-items:start}
+.floor-side{display:grid;gap:16px}
+.aisle-row{display:grid;grid-template-columns:5.5rem minmax(0,1fr) 44px;align-items:end;gap:14px}
+.aisle-row .quantity-row{min-height:44px;font-weight:500}
+/* Receção */
+.receipt-lines{display:grid;list-style:none}
+.receipt-lines>li{padding:10px 0;border-top:var(--hair)}
+.receipt-main{display:flex;align-items:center;gap:14px;min-height:46px}
+.receipt-main>span:not(.stepper){flex:1;display:grid;min-width:0}
+.receipt-main small{color:var(--muted)}
+.receipt-main em{font:600 1.5rem/1 var(--display)}
+.receipt-main em small{font-size:.6em}
+.receipt-tags{display:flex!important;flex-wrap:wrap;gap:6px}
+.receipt-tags:empty{display:none!important}
+.receipt-lines [data-ok] .spot{background:var(--positive-bg);color:var(--success)}
+.receipt-more{display:grid;gap:14px;margin:10px 0 4px;padding:16px;border-radius:var(--r-md);background:var(--inset)}
+.receipt-more>.photo-btn{justify-self:start}
+/* Posição partilhada */
+.share-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 12px;border-radius:var(--r-md);background:var(--inset)}
+.share-row span{display:grid}
+.share-row small{color:var(--muted)}
+.share-row[data-on]{background:var(--positive-bg)}
+.share-row[data-on]>.icon{color:var(--success)}
+.gps-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;font-size:var(--t-md)}
+.gps-line a{text-decoration:underline;text-underline-offset:3px}
+@container workspace (max-width:62rem){.floor-grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:640px){
+  .guide-call,.alert-ask.page-section{grid-template-columns:auto minmax(0,1fr)}
+  .guide-call>.btn,.alert-ask.page-section>.record-buttons{grid-column:1/-1;justify-self:stretch}
+  .guide-foot .btn{flex:1 1 auto}
+  .receipt-main{flex-wrap:wrap;gap:8px 12px}
+  .receipt-main>span:not(.stepper){flex:1 1 60%}
+  .hours-week small:last-child{display:none}
+}
+.warn-list.is-pick [data-ok]{opacity:1}
+.bars li>span>small{display:block;overflow:hidden;text-overflow:ellipsis}
+.left-list>li>.spot{font-size:1.125rem;height:34px;min-width:3.6rem;color:#ffda08}
+.quantity-row>span:first-child{min-width:0}.quantity-row>.stepper{flex:none}
+@media (max-width:640px){.aisle-row{grid-template-columns:4rem minmax(0,1fr) 44px;gap:10px}.aisle-row .quantity-row{gap:8px;font-size:var(--t-sm);line-height:1.2}}
